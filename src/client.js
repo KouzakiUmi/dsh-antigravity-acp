@@ -33,7 +33,10 @@ window.__ModuleLoader__.load({
     const ENTRY_ID = 'llm-antigravity-acp'
     /** Live fields owned by this card; ordinary fields stay in the host config editor. */
     const FIELDS = [
-      { key: 'proxyMode', group: 'mode', checkbox: true, label: msg('使用代理模式'), hint: msg('直连上游；需启用代理路由并连接代理账户。') },
+      { key: 'acpEnabled', group: 'mode', checkbox: true, label: msg('使用官方 ACP 链路'),
+        hint: msg('默认关闭。Google 现行政策把官方 CLI 与代理链路列为受限调用方式，账号可能被限制；API 路由（AI Studio / Vertex AI）不受影响。'),
+        confirmOnEnable: msg('Google 现行政策把官方 CLI 与代理链路列为受限调用方式，开启后账号可能被限制。建议改用 AI Studio 或 Vertex AI 的 API 路由。仍要开启吗？') },
+      { key: 'proxyMode', group: 'mode', checkbox: true, label: msg('使用代理模式'), hint: msg('直连上游；需启用代理路由并连接代理账户。与 ACP 同属受限调用方式，账号可能被限制。') },
       { key: 'aistudioEnabled', group: 'aistudio', checkbox: true, label: msg('使用 AI Studio'), hint: msg('独立 Gemini API 路由，与 ACP / 代理并存；需配置 API key 凭据引用。') },
       { key: 'aistudioCredentialRef', group: 'aistudio', label: msg('AI Studio 凭据引用名'), placeholder: 'AISTUDIO_API_KEY', hint: msg('环境变量名；真实值经宿主凭据接缝解析，不存入设置。') },
       { key: 'vertexEnabled', group: 'vertex', checkbox: true, label: msg('使用 Vertex AI'), hint: msg('独立模型路由，使用宿主已有的 Google 应用默认凭据（ADC）。') },
@@ -594,7 +597,14 @@ window.__ModuleLoader__.load({
     function SettingsFields({ fields, draft, dirtyKeys, conflicts, disabled, editField }) {
       const numericGrid = fields.length > 1 && fields.every((field) => field.numeric)
       return h('div', { style: { display: 'grid', gap: '10px', gridTemplateColumns: numericGrid ? 'repeat(auto-fit, minmax(180px, 1fr))' : undefined } }, ...fields.map((field) => {
-        const onChange = (value) => editField(field.key, value)
+        const onChange = (value) => {
+          const confirm = field.confirmOnEnable === true || typeof field.confirmOnEnable === 'string' ? field.confirmOnEnable : undefined
+          if (value === true && typeof confirm === 'string' && draft[field.key] !== true) {
+            const ask = globalThis.confirm
+            if (typeof ask === 'function' && !ask(confirm)) return
+          }
+          editField(field.key, value)
+        }
         return field.checkbox
           ? h(SwitchField, { key: field.key, field, checked: draft[field.key], disabled, onChange })
           : h(TextField, { key: field.key, field, value: draft[field.key], disabled, invalid: dirtyKeys.includes(field.key) && field.numeric && !Number.isSafeInteger(draft[field.key]), onChange })

@@ -20,7 +20,7 @@
 | [`src/client.js`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/src/client.js) | 惰性 CommonJS 客户端、设置卡片与额度药丸；无 Node 原生导入。构建时由 [`scripts/client-bundle.mjs`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/scripts/client-bundle.mjs) 把 `@include` 的 [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/client-i18n) 片段内联成单文件 |
 | [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/client-i18n) | 客户端界面 i18n：`core.js`（`t()` / `msg()` 与语言判定）、`en-ui.js`（界面英文字典）、`en-host.js`（Host 固定状态文本的英文字典）；键是中文原文，缺译回落中文。新增文案必须同步字典，`tests/client-i18n.test.ts` 会拦截缺项与占位符不一致 |
 | [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/src/settings.ts) | 完整 Config 与默认值 |
-| [`src/vertex/`](../src/vertex/) | 标准 Vertex AI：ADC、宿主环境变量回退、发布商目录读取、按项目与区域路由、replay 校验 |
+| [`src/vertex/`](../src/vertex/) | 标准 Vertex AI：ADC（凭据文件直读 + gcloud 回退）、宿主环境变量回退、发布商目录读取、按位置裁剪候选、按项目与区域路由、403 分类、replay 校验 |
 | [`model-catalog-policy.ts`](../src/adapter/model-catalog-policy.ts) | 四条路由共用的聊天型号过滤、代际默认和显示名整理，构建时注入独立客户端 |
 | [`src/adapter/gemini-payload.ts`](../src/adapter/gemini-payload.ts) | AI Studio 与 Vertex AI 共用的标准 Gemini REST 请求构造 |
 | [`src/adapter/gemini-control-policy.ts`](../src/adapter/gemini-control-policy.ts) | 已确认型号的参数能力表；Host 解析与客户端按同一 REST 版本取档位和容量 |

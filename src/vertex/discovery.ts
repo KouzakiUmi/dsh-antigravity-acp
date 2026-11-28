@@ -1,6 +1,7 @@
 import { llmError } from '../runtime/llm-error.js'
 import { ProxyTransportError, readProxyText } from '../proxy/transport.js'
 import { isVertexPublisherModel } from './endpoints.js'
+import { modelsForLocation } from './location-models.js'
 
 const PUBLISHER_MODELS_URL = 'https://aiplatform.googleapis.com/v1beta1/publishers/google/models'
 const MODEL_PREFIX = 'publishers/google/models/'
@@ -12,6 +13,8 @@ const TIMEOUT_MS = 30_000
 
 interface DiscoveryOptions {
   project: string
+  /** The scope the caller will generate in; Model Garden is read globally and filtered to it. */
+  location: string
   token: string
   signal: AbortSignal
   fetch: typeof fetch
@@ -32,7 +35,7 @@ export async function discoverVertexModels(options: DiscoveryOptions): Promise<r
       const result = await fetchPage(options, signal, pageToken)
       options.checkScope()
       signal.throwIfAborted()
-      result.ids.forEach(id => models.add(id))
+      modelsForLocation(options.location, result.ids).forEach(id => models.add(id))
       if (models.size > MAX_MODELS) throw limitError()
       pageToken = result.nextPageToken
       if (pageToken === undefined) return [...models].sort()

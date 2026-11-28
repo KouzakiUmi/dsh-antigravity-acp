@@ -5,6 +5,7 @@ import { modelSettingFor, normalizeModelSettings } from '../adapter/model-settin
 import { catalogDisplayName, defaultChatModelEnabled } from '../adapter/model-catalog-policy.js'
 import type { ModelCapacity } from '../adapter/model-settings.js'
 import { isVertexPublisherModel, VERTEX_MODEL_PREFIX, VERTEX_PROVIDER_ID } from './endpoints.js'
+import { locationServesModel } from './location-models.js'
 
 type ResolvedControls = ReturnType<typeof resolveGeminiControls>
 
@@ -42,4 +43,13 @@ export function listConfiguredVertexModels(models: readonly string[], overrides?
     })
   }
   return [...entries.values()]
+}
+
+/**
+ * The configured models a location serves. A hand-typed id is filtered by the
+ * same table as a discovered one, so a region that serves no Gemini 4 shows
+ * none; `resolveModel` still accepts any configured id.
+ */
+export function filterConfiguredVertexModelsForLocation(entries: readonly VertexModel[], location: string): VertexModel[] {
+  return entries.filter(entry => locationServesModel(location, entry.upstreamId))
 }

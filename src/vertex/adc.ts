@@ -1,4 +1,7 @@
+import { createSign } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { posix, win32 } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { llmError } from '../runtime/llm-error.js'
@@ -7,6 +10,8 @@ import type { ResolvedProxy } from '../runtime/proxy-env.js'
 
 const ADC_ARGS = ['auth', 'application-default', 'print-access-token'] as const
 const ADC_TIMEOUT_MS = 25_000
+const TOKEN_URI = 'https://oauth2.googleapis.com/token'
+const TOKEN_SCOPE = 'https://www.googleapis.com/auth/cloud-platform'
 type ProcessPort = Pick<SubprocessRuntime, 'resolveExecutable' | 'spawn'>
 
 interface AdcEnvironment {
@@ -15,26 +20,41 @@ interface AdcEnvironment {
   env: NodeJS.ProcessEnv
 }
 
-/** Resolve an already-configured ADC access token in memory; never print/copy subprocess output. */
+interface AdcFetch {
+  fetch?: typeof fetch
+}
+
+/**
+ * Resolve an already-configured ADC access token in memory; never print/copy
+ * subprocess output. A credentials file Google's own libraries would read is
+ * exchanged in process (authorized_user or service_account); gcloud's CLI is
+ * the fallback when no such file exists.
+ */
 export async function readVertexAccessToken(
   subprocess: ProcessPort,
   signal: AbortSignal,
   proxy?: ResolvedProxy,
   host: AdcEnvironment = { platform: process.platform, home: homedir(), env: process.env },
+  deps: AdcFetch = {},
 ): Promise<string> {
   const deadline = AbortSignal.timeout(ADC_TIMEOUT_MS)
   const runSignal = AbortSignal.any([signal, deadline])
   try {
     runSignal.throwIfAborted()
+    const credentialsFile = credentialFile(host)
+    if (credentialsFile !== undefined) {
+      const token = await tokenFromFile(credentialsFile, runSignal, deps)
+      if (token !== undefined) return token
+    }
     const command = await adcCommand(subprocess, host, runSignal)
-    const credentialsFile = host.env.GOOGLE_APPLICATION_CREDENTIALS
+    const explicit = host.env.GOOGLE_APPLICATION_CREDENTIALS
     const handle = subprocess.spawn({
       argv: command.argv, cwd: command.cwd,
       env: {
         ...buildProxyEnv({ url: proxy?.url, bypass: proxy?.bypass }),
         ...command.env,
         CLOUDSDK_CORE_DISABLE_PROMPTS: '1',
-        ...(credentialsFile ? { GOOGLE_APPLICATION_CREDENTIALS: credentialsFile } : {}),
+        ...(explicit ? { GOOGLE_APPLICATION_CREDENTIALS: explicit } : {}),
       },
       stdio: { stdin: 'ignore', stdout: { maxBytes: 16_384 }, stderr: { maxBytes: 2_048 } },
       signal: runSignal, graceMs: 1_000,
@@ -50,6 +70,70 @@ export async function readVertexAccessToken(
     if (deadline.aborted) throw llmError('Vertex AI ADC 获取访问令牌超时', 'TIMEOUT')
     throw llmError('Vertex AI 无法获取 ADC 访问令牌；请检查宿主 PATH 上的 Google Cloud CLI 和应用默认凭据', 'AUTH')
   }
+}
+
+/** The credentials file Google's libraries read, or undefined when there is none. */
+function credentialFile(host: AdcEnvironment): string | undefined {
+  const explicit = host.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()
+  if (explicit) return explicit
+  const base = host.env.CLOUDSDK_CONFIG?.trim()
+    || (host.platform === 'win32' && host.env.APPDATA ? join(host.env.APPDATA, 'gcloud') : join(host.home, '.config', 'gcloud'))
+  const path = join(base, 'application_default_credentials.json')
+  return existsSync(path) ? path : undefined
+}
+
+/** Exchange a credentials file for an access token, or undefined when it is unusable. */
+async function tokenFromFile(path: string, signal: AbortSignal, deps: AdcFetch): Promise<string | undefined> {
+  let raw: unknown
+  try { raw = JSON.parse(readFileSync(path, 'utf8')) } catch { return undefined }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const cred = raw as Record<string, unknown>
+  const type = typeof cred.type === 'string' ? cred.type : ''
+  const tokenUri = typeof cred.token_uri === 'string' && cred.token_uri ? cred.token_uri : TOKEN_URI
+  let form: URLSearchParams
+  try {
+    if (type === 'service_account') {
+      const email = text(cred.client_email)
+      const key = text(cred.private_key).replace(/\\n/gu, '\n')
+      if (!email || !key.includes('PRIVATE KEY')) return undefined
+      form = new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signJwt(email, key, text(cred.private_key_id), tokenUri) })
+    } else if (type === 'authorized_user') {
+      const clientId = text(cred.client_id)
+      const secret = text(cred.client_secret)
+      const refresh = text(cred.refresh_token)
+      if (!clientId || !secret || !refresh) return undefined
+      form = new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, client_secret: secret, refresh_token: refresh })
+    } else return undefined
+  } catch { return undefined }
+  const doFetch = deps.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args))
+  try {
+    const response = await doFetch(tokenUri, {
+      method: 'POST', redirect: 'error', signal,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    })
+    const body: unknown = await response.json().catch(() => undefined)
+    const token = body !== null && typeof body === 'object' && !Array.isArray(body)
+      ? (body as Record<string, unknown>).access_token
+      : undefined
+    if (!response.ok || typeof token !== 'string' || !/^[A-Za-z0-9._~+/-]+={0,2}$/u.test(token)) return undefined
+    return token
+  } catch { return undefined }
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function signJwt(email: string, privateKey: string, keyId: string, tokenUri: string): string {
+  const now = Math.floor(Date.now() / 1000)
+  const header = { alg: 'RS256', typ: 'JWT', ...(keyId ? { kid: keyId } : {}) }
+  const claims = { iss: email, sub: email, aud: tokenUri, scope: TOKEN_SCOPE, iat: now, exp: now + 3600 }
+  const input = `${Buffer.from(JSON.stringify(header)).toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`
+  const signer = createSign('RSA-SHA256')
+  signer.update(input)
+  signer.end()
+  return `${input}.${signer.sign(privateKey, 'base64url')}`
 }
 
 async function adcCommand(subprocess: ProcessPort, host: AdcEnvironment, signal: AbortSignal): Promise<{ argv: readonly string[]; cwd: string; env?: NodeJS.ProcessEnv }> {

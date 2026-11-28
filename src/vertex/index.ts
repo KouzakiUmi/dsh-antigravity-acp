@@ -22,7 +22,7 @@ function mount(ctx: Context): void {
     return resolveHttpsProxy({ url: proxyUrl, bypass: proxyBypass })
   }
   const fetch = createLiveProxiedFetch(readProxy)
-  const adapter = new VertexAdapter({ settings, fetch, token: signal => readVertexAccessToken(subprocess, signal, readProxy()) })
+  const adapter = new VertexAdapter({ settings, fetch, token: signal => readVertexAccessToken(subprocess, signal, readProxy(), undefined, { fetch }) })
   ctx.provide('antigravityVertexCatalog', { models: () => adapter.discoverModels() })
   let unregister: (() => void) | undefined
   const refresh = () => {

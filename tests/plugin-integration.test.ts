@@ -245,7 +245,7 @@ describe('apply wiring with real pool and SettingsControl', () => {
 
   it('代理组件上线与卸载自动切换路由和目录，并共享实时模型设置', async () => {
     const instance = harness()
-    const parsed = Config({ proxyMode: true, modelOverrides: { proxy: { name: '自定义' } } })
+    const parsed = Config({ proxyMode: true, acpEnabled: true, modelOverrides: { proxy: { name: '自定义' } } })
     apply(instance.ctx, parsed)
     const bus = instance.ctx.get('antigravityProxyMode') as ProxyModeBus
     const registration = (instance.ctx.llm.registerAdapter as Mock).mock.results[0]!.value as { replace: Mock }
@@ -290,16 +290,23 @@ describe('apply wiring with real pool and SettingsControl', () => {
 
   it('handles synchronously available attachments without initialization-order errors', async () => {
     const instance = harness({ readImage: vi.fn() })
-    expect(() => apply(instance.ctx, {})).not.toThrow()
+    expect(() => apply(instance.ctx, { acpEnabled: true })).not.toThrow()
     expect(instance.registered()).toBeInstanceOf(PooledAcpAdapter)
     const prepared = await instance.registered().prepareCall('antigravity-acp', 'example')
     expect(prepared.model.inputModalities).toEqual(['text', 'image'])
     expect(instance.control().account().runtime?.modelCatalogRevision).toBeGreaterThan(0)
   })
 
+  it('defaults both the ACP and the proxy route to off', () => {
+    const config = Config({})
+    const read = (value: unknown) => (typeof value === 'object' && value !== null && 'get' in value ? (value as { get(): unknown }).get() : value)
+    expect(read(config.acpEnabled)).toBe(false)
+    expect(read(config.proxyMode)).toBe(false)
+  })
+
   it('invalidates capability preparation as the attachment service appears and disappears', async () => {
     const instance = harness()
-    apply(instance.ctx, {})
+    apply(instance.ctx, { acpEnabled: true })
     const pool = instance.registered()
     expect((await pool.prepareCall('antigravity-acp', 'example')).model.inputModalities).toEqual(['text'])
     expect(external.workers[0]!.prepareCall).toHaveBeenCalledTimes(1)
@@ -313,7 +320,7 @@ describe('apply wiring with real pool and SettingsControl', () => {
 
   it('refreshes models without interactive login but permits it for an explicit account login', async () => {
     const instance = harness()
-    apply(instance.ctx, {})
+    apply(instance.ctx, { acpEnabled: true })
     const control = instance.control()
     expect((await control.models(true)).status).toBe('ok')
     expect(external.workers[0]!.discoverModels).toHaveBeenLastCalledWith(instance.registered().modeSignal(), false)
@@ -326,7 +333,7 @@ describe('apply wiring with real pool and SettingsControl', () => {
 
   it('registers the pool and releases all worker resources and the shared fetch on unload', async () => {
     const instance = harness()
-    apply(instance.ctx, { maxConcurrentSessions: 2 })
+    apply(instance.ctx, { acpEnabled: true, maxConcurrentSessions: 2 })
     const pool = instance.registered()
     expect(pool).toBeInstanceOf(PooledAcpAdapter)
     const a = pool.stream(request('a'))

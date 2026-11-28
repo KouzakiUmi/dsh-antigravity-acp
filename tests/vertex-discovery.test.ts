@@ -5,7 +5,7 @@ import { resolveVertexScope } from '../src/vertex/environment.js'
 import type { VertexSettingsBus } from '../src/vertex/settings-bus.js'
 
 function setup() {
-  const state = { enabled: true, project: 'fixture-project', location: 'eu' }
+  const state = { enabled: true, project: 'fixture-project', location: 'global' }
   const settings: VertexSettingsBus = {
     enabled: () => state.enabled, project: () => state.project, location: () => state.location, models: () => ['gemini-4-neon'],
     modelSettings: () => ({}), proxySettings: () => ({}), subscribe: () => () => {},
@@ -55,6 +55,16 @@ describe('Model Garden publisher discovery', () => {
     fetch.mockImplementation(async () => Response.json({ nextPageToken: 'same-cursor' }))
     await expect(adapter.discoverModels()).rejects.toMatchObject({ code: 'PROTOCOL_DRIFT' })
     expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('filters Model Garden candidates to the selected location', async () => {
+    const { adapter, fetch, state } = setup()
+    state.location = 'us-central1'
+    fetch.mockResolvedValueOnce(Response.json({ publisherModels: [
+      model('gemini-2.5-pro'), model('gemini-2.5-flash'), model('gemini-4-neon'), model('gemini-3.8-flash'),
+    ] }))
+    await expect(adapter.discoverModels()).resolves.toEqual(['gemini-2.5-flash', 'gemini-2.5-pro'])
+    expect(fetch).toHaveBeenCalledOnce()
   })
 
   it('cancels old pagination when settings change and then change back', async () => {

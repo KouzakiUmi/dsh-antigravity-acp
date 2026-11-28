@@ -127,6 +127,19 @@ describe('Vertex AI standard Gemini stream', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['billing', 'Access requires an eligible paid billing account in a supported region, subject to our terms and policies.', '该模型要求合格的付费账单账号'],
+    ['iam', "Permission 'aiplatform.endpoints.predict' denied on resource '//aiplatform.googleapis.com/projects/p'.", 'roles/aiplatform.user'],
+  ])('names the %s gate behind a 403 without echoing the body', async (_gate, message, expected) => {
+    const { adapter, fetch } = fixture()
+    fetch.mockResolvedValueOnce(Response.json({ error: { code: 403, status: 'PERMISSION_DENIED', message } }, { status: 403 }))
+    const error = collect(adapter.stream(prompt))
+    await expect(error).rejects.toMatchObject({ code: 'FORBIDDEN', failure: { status: 403 } })
+    await expect(error).rejects.toThrow(expected)
+    await expect(error).rejects.toThrow(/^(?!.*eligible paid billing)(?!.*aiplatform\.endpoints\.predict).*Vertex AI/su)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('models are explicit and offline; hidden rows still resolve and unknown sizes remain absent', async () => {
     const { adapter, state, token, fetch } = fixture()
     state.models = [wire, 'invalid/image', ' gemini-x-preview ', 'gemini-4-image', wire]

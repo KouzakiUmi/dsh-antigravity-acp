@@ -182,6 +182,48 @@ it('设置与额度药丸跟随 DSH 语言，不因浏览器语言或界面切�
   renderers.splice(renderers.indexOf(pill), 1)
 })
 
+it('设置与额度药丸跟随 DSH 语言，不因浏览器语言或界面切换丢失草稿', async () => {
+  let snapshot = { active: 'zh' }
+  const listeners = new Set<() => void>()
+  const locale = {
+    getSnapshot: () => snapshot,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
+  }
+  const changeLocale = (active: string) => { snapshot = { active }; for (const listener of listeners) listener() }
+  const { Card, Pill } = loadCard(undefined, 1200, locale)
+  const { remote, mutate } = transport(document({ modelOverrides: { 'gemini-4-hydrogen': { effort: 'medium' } } }))
+  const modelSnapshot = { current: { provider: 'antigravity-acp', model: 'gemini-4-hydrogen' } }
+  const store = { subscribe: () => () => {}, getSnapshot: () => modelSnapshot }
+  let card!: ReactTestRenderer
+  let pill!: ReactTestRenderer
+  await act(async () => {
+    card = create(React.createElement(Card, { remote }))
+    pill = create(React.createElement(Pill, { store }))
+  })
+  renderers.push(card, pill)
+  const effort = () => modelControl(card, 'effort', 'gemini-4-hydrogen')
+  const labels = () => effort().findAllByType('option').map(option => option.children.join(''))
+  expect(labels().slice(1)).toEqual(['低', '中', '高'])
+  const pillTitle = () => pill.root.findByProps({ 'aria-haspopup': 'dialog' }).props.title
+  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · 正在读取额度')
+  await act(async () => { effort().props.onChange({ target: { value: 'high' } }) })
+  await act(async () => changeLocale('en'))
+  expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
+  expect(effort().props.value).toBe('high')
+  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · Reading quota')
+  await act(async () => changeLocale('ja'))
+  expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
+  await act(async () => changeLocale('zh'))
+  expect(labels().slice(1)).toEqual(['低', '中', '高'])
+  expect(effort().props.value).toBe('high')
+  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · 正在读取额度')
+  expect(mutate).not.toHaveBeenCalled()
+  await act(async () => { card.unmount(); pill.unmount() })
+  expect(listeners.size).toBe(0)
+  renderers.splice(renderers.indexOf(card), 1)
+  renderers.splice(renderers.indexOf(pill), 1)
+})
+
 describe('quota pill with real React state and effects', () => {
   it('设置页关闭时，实际共享读取器仍随代理退出和换账户清空并更新药丸', async () => {
     let snapshot = { phase: 'signed-in', revision: 1 }

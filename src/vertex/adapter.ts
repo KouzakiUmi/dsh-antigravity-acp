@@ -7,7 +7,7 @@ import { reportsContextWindowExceeded } from '../proxy/payload.js'
 import { ProxyTransportError, readProxyText } from '../proxy/transport.js'
 import { llmError } from '../runtime/llm-error.js'
 import { ProxyConfigError } from '../runtime/proxy-env.js'
-import { listConfiguredVertexModels } from './catalog.js'
+import { filterConfiguredVertexModelsForLocation, listConfiguredVertexModels } from './catalog.js'
 import { discoverVertexModels } from './discovery.js'
 import { resolveVertexScope } from './environment.js'
 import { validVertexScope, vertexStreamUrl, VERTEX_LABEL, VERTEX_PROVIDER_ID } from './endpoints.js'
@@ -56,7 +56,8 @@ export class VertexAdapter extends LlmAdapter {
     this.providerInfo(provider)
     const { settings } = this.options
     if (this.disposed || !settings.enabled() || !validVertexScope(this.scope())) return []
-    return this.catalog().filter(entry => entry.enabled).map(({ controls, resolvedContextWindow, ...entry }) => entry)
+    const served = filterConfiguredVertexModelsForLocation(this.catalog(), this.scope().location)
+    return served.filter(entry => entry.enabled).map(({ controls, resolvedContextWindow, ...entry }) => entry)
   }
 
   /** Explicit refresh only; Model Garden candidates never auto-register in the model selector. */
@@ -69,7 +70,7 @@ export class VertexAdapter extends LlmAdapter {
     try {
       const token = await this.options.token(generation)
       checkScope()
-      const models = await discoverVertexModels({ project: scope.project, token, signal: generation, fetch: this.options.fetch, checkScope })
+      const models = await discoverVertexModels({ project: scope.project, location: scope.location, token, signal: generation, fetch: this.options.fetch, checkScope })
       checkScope()
       return models
     } catch (error) {
@@ -201,9 +202,36 @@ async function statusError(response: Response, signal: AbortSignal): Promise<Llm
       }
     } catch { /* Use HTTP status if the error body is unavailable, oversized or not JSON. */ }
   }
+  if (status === 403) {
+    const gate = await readForbiddenGate(response, signal)
+    if (gate === 'billing') return llmError('Vertex AI 上游错误（403）；该模型要求合格的付费账单账号，当前账单账号不符合条件', 'FORBIDDEN', { status })
+    if (gate === 'iam') return llmError('Vertex AI 上游错误（403）；当前账号缺少 Vertex AI 使用权限，请授予 roles/aiplatform.user', 'FORBIDDEN', { status })
+  }
   const detail = status === 401 ? '；请检查应用默认凭据' : status === 403 ? '；请检查项目 IAM 权限与 Vertex AI API'
     : status === 404 ? '；请检查模型 ID 与项目所选区域' : ''
   return llmError(`Vertex AI 上游错误（${status}）${detail}`, status === 404 ? 'INVALID_MODEL' : safeProviderErrorCode(undefined, status), { status })
+}
+
+/**
+ * Which gate a 403 names, read from the error body without echoing it: the
+ * billing eligibility gate and the `aiplatform.endpoints.predict` permission
+ * gate read alike as a bare 403 and need different fixes.
+ */
+async function readForbiddenGate(response: Response, signal: AbortSignal): Promise<'billing' | 'iam' | undefined> {
+  try {
+    const text = await readProxyText(response, { signal, maxBytes: 32 * 1024, totalTimeoutMs: 5_000 })
+    const raw: unknown = JSON.parse(text)
+    const message = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>).error
+      : undefined
+    const detail = message !== null && typeof message === 'object' && !Array.isArray(message)
+      ? (message as Record<string, unknown>).message
+      : undefined
+    if (typeof detail !== 'string') return undefined
+    if (/eligible paid billing account/u.test(detail)) return 'billing'
+    if (/aiplatform\.endpoints\.predict/u.test(detail)) return 'iam'
+    return undefined
+  } catch { return undefined }
 }
 
 function vertexError(error: unknown): LlmError {

@@ -117,6 +117,13 @@ export interface AntigravityHostConfig {
    */
   proxyMode?: boolean
   /**
+   * 是否允许官方 ACP 生成链路（默认关闭）。
+   *
+   * 与 `proxyMode` 共同决定注册哪条生成路由：代理模式优先；两者都关闭时
+   * ACP 与代理都不注册，插件只保留 AI Studio / Vertex AI 两条 API 路由。
+   */
+  acpEnabled?: boolean
+  /**
    * 是否允许额度取数调用本机官方 agy CLI（默认关闭）。
    * 关闭时任何模式都不 spawn agy：代理模式套餐额度用代理账户，ACP 模式走
    * Cloud Code Assist HTTP，AI Credits 不查询。
@@ -164,7 +171,7 @@ export interface OrchestratorConfig {
 
 // Only fields owned by the custom settings card are live. Ordinary launch/pool
 // configuration remains ordinary, so editing it still follows the host lifecycle.
-export const LIVE_SETTING_KEYS = ['autoWarmup', 'reuseSessions', 'modelOverrides', 'proxyUrl', 'proxyBypass', 'agyCliPath', 'resumeSessions', 'keepProcessAfterCancel', 'cancelGraceMs', 'idleRecycleMs', 'proxyMode', 'cliQuotaEnabled', 'orchestrator', 'features', 'aistudioEnabled', 'aistudioCredentialRef', 'vertexEnabled', 'vertexProject', 'vertexLocation', 'vertexModels'] as const
+export const LIVE_SETTING_KEYS = ['autoWarmup', 'reuseSessions', 'modelOverrides', 'proxyUrl', 'proxyBypass', 'agyCliPath', 'resumeSessions', 'keepProcessAfterCancel', 'cancelGraceMs', 'idleRecycleMs', 'proxyMode', 'acpEnabled', 'cliQuotaEnabled', 'orchestrator', 'features', 'aistudioEnabled', 'aistudioCredentialRef', 'vertexEnabled', 'vertexProject', 'vertexLocation', 'vertexModels'] as const
 export type LiveSettingKey = typeof LIVE_SETTING_KEYS[number]
 export type AntigravityPluginConfig = Omit<AntigravityHostConfig, LiveSettingKey> & {
   [K in LiveSettingKey]?: AntigravityHostConfig[K] | Volatile<AntigravityHostConfig[K]>
@@ -190,6 +197,7 @@ export function liveHostConfig(config: AntigravityPluginConfig): AntigravityHost
     get cancelGraceMs() { return readSetting(config.cancelGraceMs) },
     get idleRecycleMs() { return readSetting(config.idleRecycleMs) },
     get proxyMode() { return readSetting(config.proxyMode) },
+    get acpEnabled() { return readSetting(config.acpEnabled) },
     get cliQuotaEnabled() { return readSetting(config.cliQuotaEnabled) },
     get orchestrator() { return readSetting(config.orchestrator) },
     get features() { return readSetting(config.features) },
@@ -276,6 +284,7 @@ export const Config = Schema.object({
   cancelGraceMs: Schema.natural().max(60_000).default(30_000).volatile().description('取消后等待 agent 确认停止的上限（毫秒）；0 表示不等待、立即回收'),
   idleRecycleMs: Schema.natural().max(3_600_000).default(300_000).volatile().description('保留进程的最长空闲时间（毫秒），超时回收；0 表示不设上限。默认 5 分钟是本插件的资源回收策略，不代表上游缓存 TTL'),
   proxyMode: Schema.boolean().default(false).volatile().description('代理模式（默认关闭）：开启后模型生成改由本 bundle 的代理路由直连上游（自有 OAuth 登录态 + agy 线身份），并停用官方 ACP 路由；关闭恢复 ACP 模式'),
+  acpEnabled: Schema.boolean().default(false).volatile().description('官方 ACP 生成链路（默认关闭）：开启且代理模式关闭时注册官方 ACP 路由；两者都关闭时不注册 ACP 与代理路由，只保留 AI Studio / Vertex AI'),
   cliQuotaEnabled: Schema.boolean().default(false).volatile().description('允许额度取数调用本机 agy CLI（默认关闭）。关闭时不启动 agy，套餐额度走内置直连，AI Credits 不查询。开启后 ACP 模式运行 agy -p /usage 与 agy -p /credits；代理模式套餐额度仍用代理账户，仅 AI Credits 调用 agy -p /credits'),
   orchestrator: OrchestratorSchema.default({}).volatile().description('编排模式（antigravity-orchestrator）配置：planner/executor 模型与档位、规划预算、超时与展示开关') as Schema<
     OrchestratorConfig,

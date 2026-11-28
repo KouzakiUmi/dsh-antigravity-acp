@@ -4,6 +4,11 @@
 
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-antigravity-acp/commits/main/)。
 
+## 0.1.58 · 2026-11-29
+
+- **运行模式**：新增 `acpEnabled`（默认关闭）。ACP 与代理都关闭时不注册 ACP 与代理路由，只保留 AI Studio / Vertex AI 两条 API 路由；设置页常驻说明与首次开启确认同时提示 Google 现行政策对消费级账号的限制。ACP 与代理模式计划在后续版本移除。
+- **Vertex AI**：模型目录按所选位置裁剪——`global` 提供全部、`us` / `eu` 提供 Flash 线加 Gemini 4、单个区域只提供 2.5 线，避免选中该区域不提供的型号；403 区分「需要合格付费账单账号」与 `aiplatform.endpoints.predict` 权限不足，分别给出对应处理；ADC 新增凭据文件直读（`authorized_user` 与 `service_account` 密钥），gcloud CLI 仍作为回退。
+
 ## 0.1.57 · 2026-11-28
 
 - **代理模式**：开关前显示 Google 服务条款和账号暂停或终止风险，并提供官方条款链接。

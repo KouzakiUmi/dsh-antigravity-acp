@@ -18,7 +18,11 @@
 
 ---
 
-> **0.1.56 · 模型目录与设置界面**：四条路由统一排序、显示名和旧版标记，AI Studio 与 Vertex AI 默认只启用 Gemini 4 对话模型。设置页支持键盘切换和窄屏换行，额度与限流文本共用宿主字体。[完整更新记录](docs/changelog.md#0156--2026-11-28)
+> **0.1.58 起 ACP 与代理模式默认关闭，并将在后续版本移除**
+>
+> Google 现行政策把消费级账号（Free / Pro / Ultra）通过第三方客户端或反代调用 Antigravity / agy 列为违规，2026-11 起已出现 `403 TOS_VIOLATION` 与账号停用。本版本起插件默认不注册 ACP 与代理路由，只保留 **AI Studio** 与 **Vertex AI** 两条标准 API 路由；ACP 与代理模式会在后续版本中移除，届时仅支持这两条 API 路由。
+
+> **0.1.58 · Vertex 位置裁剪与凭据链**：模型目录按所选位置裁剪候选，403 区分付费账单资格与 `aiplatform.endpoints.predict` 权限，ADC 支持凭据文件直读。[完整更新记录](docs/changelog.md#0158--2026-11-29)
 
 ## 快速开始
 
@@ -40,8 +44,8 @@ dsh plugin --profile web add dsh-bundle-antigravity-host
 
 | 接入 | 从哪里开启 | 使用的账号或凭据 |
 |---|---|---|
-| **Antigravity ACP（默认）** | 设置 → 连接 / 登录 ACP | Antigravity 官方登录态 |
-| **Antigravity 代理** | 设置 → 运行模式 | 独立连接的 Google 代理账户；开启后停用 ACP |
+| **Antigravity ACP（默认关闭，后续移除）** | 设置 → 运行模式 → 使用官方 ACP 链路 | Antigravity 官方登录态 |
+| **Antigravity 代理（默认关闭，后续移除）** | 设置 → 运行模式 → 使用代理模式 | 独立连接的 Google 代理账户；开启后停用 ACP |
 | **Google AI Studio** | 设置 → AI Studio | Gemini API key；此 Host 的用量和限流单独显示，项目总量见 AI Studio 看板 |
 | **Vertex AI** | 设置 → Vertex AI | 项目、区域可继承宿主环境变量；用 ADC 拉取 Gemini 模型，支持文本流式和工具回填 |
 | **Google Colab** | 插件 → Google Colab | [官方 Colab CLI 与已有 ADC](docs/colab.md)；可查 Compute Units，经审批在指定的现有运行时执行 Python / Notebook |

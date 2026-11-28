@@ -712,7 +712,7 @@ export function apply(ctx: Context, input: AntigravityPluginConfig): void {
     // 目录缓存同时按模式和代理账户代际隔离；退出或换账户后的失败不能复用旧账户目录。
     modelSource: () => modeBus.current() ? `proxy:${proxyAccount.revision()}` : 'acp',
     generationMode: () => ({ requested: modeBus.requested() ? 'proxy' : 'acp', active: modeBus.current() ? 'proxy' : 'acp', proxyRouterReady: modeBus.routerReady() }),
-    acpEnabled: () => !modeBus.requested(),
+    acpEnabled: () => config.acpEnabled === true && config.proxyMode !== true,
     models: async (force) => {
       if (modeBus.current()) {
         const catalog = ctx.get('antigravityProxyCatalog') as ProxyModelCatalog | undefined
@@ -753,25 +753,30 @@ export function apply(ctx: Context, input: AntigravityPluginConfig): void {
   // 互斥切换：代理模式开启时把 ACP 路由原子替换为空集（registration 保留，
   // 关闭时 replace 回来）；代理路由的注册/注销由代理行订阅同一总线完成。
   let acpRoutesHeld = true
-  const syncModeRoutes = (proxyMode: boolean): void => {
-    adapter.setEnabled(!proxyMode)
-    if (proxyMode && acpRoutesHeld) {
+  const syncModeRoutes = (): void => {
+    const proxyMode = config.proxyMode === true
+    const acpEnabled = !proxyMode && config.acpEnabled === true
+    adapter.setEnabled(acpEnabled)
+    if (!acpEnabled && acpRoutesHeld) {
       registration.replace([])
       acpRoutesHeld = false
-      ctx.logger?.info?.('antigravity-acp: 代理模式已开启，官方 ACP 路由已注销')
-    } else if (!proxyMode && !acpRoutesHeld) {
+      ctx.logger?.info?.(proxyMode
+        ? 'antigravity-acp: 代理模式已开启，官方 ACP 路由已注销'
+        : 'antigravity-acp: 官方 ACP 链路已关闭，ACP 与代理路由均不注册')
+    } else if (acpEnabled && !acpRoutesHeld) {
       registration.replace([AGY_PROVIDER_ID])
       acpRoutesHeld = true
-      ctx.logger?.info?.('antigravity-acp: 已切回 ACP 模式，官方 ACP 路由已恢复')
+      ctx.logger?.info?.('antigravity-acp: 官方 ACP 路由已恢复')
     }
     try { ctx.emit('llm/adapters-updated') } catch { /* 观察者不能否决目录更新 */ }
   }
-  syncModeRoutes(modeBus.current())
-  const unsubscribeModeBus = modeBus.subscribe((mode) => { syncModeRoutes(mode); catalogChanged() })
+  syncModeRoutes()
+  const unsubscribeModeBus = modeBus.subscribe(() => { syncModeRoutes(); catalogChanged() })
   const unsubscribeMode = ctx.on('loader/volatile-update', (paths) => {
-    if (!paths.some(([key]) => key === 'proxyMode')) return
+    if (!paths.some(([key]) => key === 'proxyMode' || key === 'acpEnabled')) return
     if (config.proxyMode === true) control.account('cancel')
     modeBus.notify()
+    syncModeRoutes()
     catalogChanged()
   })
 
@@ -881,8 +886,9 @@ export function apply(ctx: Context, input: AntigravityPluginConfig): void {
       }
     }
   }, 'antigravity-acp 生命周期清理')
-  if (config.autoWarmup === true && config.proxyMode !== true) control.account('warmup')
-  else if (config.autoWarmup === false && config.proxyMode !== true) void prefetchAgentBinary(config, ctx, adapter.modeSignal())
+  const acpActive = config.proxyMode !== true && config.acpEnabled === true
+  if (config.autoWarmup === true && acpActive) control.account('warmup')
+  else if (config.autoWarmup === false && acpActive) void prefetchAgentBinary(config, ctx, adapter.modeSignal())
 }
 
 function provideVertexSettings(ctx: Context, config: AntigravityHostConfig): () => void {

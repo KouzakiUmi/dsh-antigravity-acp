@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import { generateKeyPairSync } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { readVertexAccessToken } from '../src/vertex/adc.js'
 
@@ -38,5 +42,69 @@ describe('Vertex ADC subprocess', () => {
     const service = mockProcess(text, exitCode, lossy)
     service.resolveExecutable.mockResolvedValue('/usr/local/bin/gcloud')
     await expect(readVertexAccessToken(service, new AbortController().signal, undefined, { platform: 'linux', home: '/home/fixture', env: {} })).rejects.toMatchObject({ code: 'AUTH', message: expect.not.stringContaining('fixture') })
+  })
+})
+
+describe('Vertex credentials file', () => {
+  function workspace() {
+    const dir = mkdtempSync(join(tmpdir(), 'vertex-adc-'))
+    return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  it('exchanges an authorized_user file for a token without spawning gcloud', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const file = join(dir, 'adc.json')
+      writeFileSync(file, JSON.stringify({
+        type: 'authorized_user', client_id: 'fixture-client', client_secret: 'fixture-secret',
+        refresh_token: 'fixture-refresh', quota_project_id: 'fixture-project',
+      }))
+      const service = mockProcess()
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ access_token: 'fixture-file-token' }))
+      const host = { platform: 'linux', home: '/home/fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: file } }
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).resolves.toBe('fixture-file-token')
+      expect(service.spawn).not.toHaveBeenCalled()
+      expect(String(fetch.mock.calls[0]?.[0])).toBe('https://oauth2.googleapis.com/token')
+      expect(String(fetch.mock.calls[0]?.[1]?.body)).toContain('grant_type=refresh_token')
+    } finally { cleanup() }
+  })
+
+  it('signs a service_account file and trades the assertion at its token URI', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const { privateKey } = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+      })
+      const file = join(dir, 'sa.json')
+      writeFileSync(file, JSON.stringify({
+        type: 'service_account', client_email: 'fixture@fixture.iam.gserviceaccount.com',
+        private_key: privateKey, private_key_id: 'fixture-key', token_uri: 'https://oauth2.googleapis.com/token',
+      }))
+      const service = mockProcess()
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ access_token: 'fixture-sa-token' }))
+      const host = { platform: 'linux', home: '/home/fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: file } }
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).resolves.toBe('fixture-sa-token')
+      expect(service.spawn).not.toHaveBeenCalled()
+      const body = String(fetch.mock.calls[0]?.[1]?.body)
+      expect(body).toContain('grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer')
+      expect(new URLSearchParams(body).get('assertion')?.split('.')).toHaveLength(3)
+    } finally { cleanup() }
+  })
+
+  it('falls back to gcloud when the credentials file is unusable', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const file = join(dir, 'broken.json')
+      writeFileSync(file, '{"type":"authorized_user"}')
+      const service = mockProcess()
+      service.resolveExecutable.mockResolvedValue('/usr/local/bin/gcloud')
+      const fetch = vi.fn<typeof globalThis.fetch>()
+      const host = { platform: 'linux', home: '/home/fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: file } }
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).resolves.toBe('fixture-access-token')
+      expect(fetch).not.toHaveBeenCalled()
+      expect(service.spawn).toHaveBeenCalledOnce()
+    } finally { cleanup() }
   })
 })
