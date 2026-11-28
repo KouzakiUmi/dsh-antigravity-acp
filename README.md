@@ -20,7 +20,12 @@
 
 > **0.1.58 起 ACP 与代理模式默认关闭，并将在后续版本移除**
 >
-> Google 现行政策把消费级账号（Free / Pro / Ultra）通过第三方客户端或反代调用 Antigravity / agy 列为违规，2026-11 起已出现 `403 TOS_VIOLATION` 与账号停用。本版本起插件默认不注册 ACP 与代理路由，只保留 **AI Studio** 与 **Vertex AI** 两条标准 API 路由；ACP 与代理模式会在后续版本中移除，届时仅支持这两条 API 路由。
+> Google 现行政策把消费级账号（Free / Pro / Ultra）经第三方客户端调用 Antigravity 列为违规，**ACP 与代理两条链路都在其列**：
+>
+> - **ACP（官方 CLI 经第三方 agent 调用）**：把 `agy` 包进第三方 agent 循环属违规，2026-11 起出现 `403 TOS_VIOLATION`，新账号首次请求即被封。来源：[craft-anything #929](https://github.com/storytold/craft-anything/issues/929)、[oh-my-pi #19343](https://github.com/can1357/oh-my-pi/issues/19343)、[Google AI 开发者论坛：Antigravity ACP 使用限制](https://discuss.ai.google.dev/t/a-question-regarding-the-usage-limitations-of-antigravity-acp/202556/3)。
+> - **代理（OAuth 反代直连）**：[Google Antigravity 服务条款](https://antigravity.google/terms)禁止此类访问，可暂停或终止 Antigravity 与／或 Gemini CLI 账号。来源：[Magpie #5478](https://github.com/yetone/magpie/issues/5478)、[ITmedia 对 Google Cloud 日本法人的采访](https://www.itmedia.co.jp/aiplus/article/2611/20/2000003353/)。
+>
+> 本版本起插件默认不注册 ACP 与代理路由，只保留 **AI Studio** 与 **Vertex AI** 两条标准 API 路由；两者会在后续版本中移除，届时仅支持这两条 API 路由。
 
 > **0.1.58 · Vertex 位置裁剪与凭据链**：模型目录按所选位置裁剪候选，403 区分付费账单资格与 `aiplatform.endpoints.predict` 权限，ADC 支持凭据文件直读。[完整更新记录](docs/changelog.md#0158--2026-11-29)
 
