@@ -48,7 +48,7 @@ dsh plugin --profile web add ./dsh-google-one-0.1.0.tgz
 ### AI Studio、Vertex AI 与 Colab
 
 - **AI Studio**：填 Gemini API key（设置里只存凭据引用名，真实值经宿主凭据接缝解析），保存 `aistudioEnabled` 后点「拉取模型」或「刷新」。用量面板显示此 Host 交给 HTTP 客户端的生成尝试、上游报告的输入 token 和最近限流。窗口为最近一分钟和太平洋时间当天，Host 重启后清空；项目级速率限制见 [AI Studio](https://aistudio.google.com/rate-limit)。
-- **Vertex AI**：在运行 DSH 的主机准备 [ADC](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth)（凭据文件或 gcloud CLI 均可），或直接在设置里填服务账号密钥文件路径，在设置中启用 Vertex AI。项目、区域留空可继承[宿主环境变量](configuration.md#配置清单)。保存后点「拉取模型」，从 [Google Model Garden 的发布商目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list)读取 Gemini 聊天模型，检查新增条目后再次保存。目录读取需要项目允许 ADC 使用 Vertex AI API（含 `serviceusage.services.use`）；拉取不运行推理。实际生成可用性随项目与[区域](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)而变化，也可以直接手填模型 ID。「拉取模型」的候选按所选位置裁剪：`global` 提供全部，`us` / `eu` 提供 Flash 线加 Gemini 4，单个区域只提供 2.5 线。生成返回 403 时按上游原话区分——`Access requires an eligible paid billing account` 表示该模型要求合格的付费账单账号，`aiplatform.endpoints.predict` 权限不足则提示授予 `roles/aiplatform.user`。当前走标准 Vertex AI 端点，不支持 Express key。
+- **Vertex AI**：在运行 DSH 的主机准备 [ADC](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth)（凭据文件或 gcloud CLI 均可），或直接在设置里填服务账号密钥文件路径，在设置中启用 Vertex AI。项目、区域留空可继承[宿主环境变量](configuration.md#配置清单)。保存后点「拉取模型」，从 [Google Model Garden 的发布商目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list)读取 Gemini 聊天模型，检查新增条目后再次保存。目录读取需要项目允许 ADC 使用 Vertex AI API（含 `serviceusage.services.use`）；拉取不运行推理。实际生成可用性随项目与[区域](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)而变化。「拉取模型」的候选按所选位置裁剪：`global` 提供全部，`us` / `eu` 提供 Flash 线加 Gemini 4，单个区域只提供 2.5 线。生成返回 403 时按上游原话区分——`Access requires an eligible paid billing account` 表示该模型要求合格的付费账单账号，`aiplatform.endpoints.predict` 权限不足则提示授予 `roles/aiplatform.user`。当前走标准 Vertex AI 端点，不支持 Express key。
 - **Colab**：用同包的 [`google-one-colab` 工具组件](colab.md)查询 Compute Units 或经审批执行 Python / Notebook。在 DSH 插件页单独启停，默认关闭，不需要切换或启用任何 Antigravity 模式。
 
 ### 凭据与连接状态
@@ -85,7 +85,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 设置页的模型列表把启用项放在前面。「旧版」表示默认隐藏的历史聊天型号，仍可手动启用；有独立即将下线日期的型号显示「即将下线」。AI Studio 与 Vertex AI 默认只开启 Gemini 4 文本对话模型。两条路由可共享相同的原始 Google 模型 ID，靠 provider 区分；旧的带前缀 ID 仍可续用原会话，配置键也无需迁移。专用的图像生成、语音、视频、音乐和向量嵌入模型不会出现在聊天选择器。
 
 - AI Studio 目录实时发现（`GET /v1beta/models`，过滤 `supportedGenerationMethods` 含 `generateContent` 的文本模型并排除非聊天模态），容量取 `inputTokenLimit` / `outputTokenLimit`，不做 curated allowlist；目录键带 `aistudio-` 前缀。
-- Vertex AI 目录来自 Model Garden 发布商目录（按所选位置裁剪候选），目录键带 `vertex-ai-` 前缀；手填条目始终保留。
+- Vertex AI 目录来自 Model Garden 发布商目录（按所选位置裁剪候选），目录键带 `vertex-ai-` 前缀；已有模型配置不会被拉取操作删除。
 - AI Studio 目录在 Host 内存缓存 5 分钟（按凭据隔离），设置页「刷新」可强制重取；凭据或引用名变化时旧缓存失效。Vertex AI 目录每次「拉取模型」实时读取发布商目录。缓存只含模型信息，不含凭据。
 - 设置页的模型列表支持搜索和启停筛选，可设置默认思考档位，并按需展开显示名与上游模型 ID 映射。停用不删除目录条目；映射或默认档位变化会使已有会话在下一轮按新路由请求。映射目标原样写入请求，未登记 ID 不会被静默改写。
 - 映射优先于家族 + 档位路由；没有映射时才按「显式选择 → 该模型默认档位 → 官方默认档位」决定最终模型。默认档位未被上游声明时退回官方默认，不指向不存在的选项。
@@ -129,7 +129,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 | 思考档位按型号不同 | AI Studio 与 Vertex 的可用档位不同（`xhigh` 只在 AI Studio 的 Hydrogen / Neon 上），Vertex REST v1 使用 `low / medium / high`。 | 档位选项随实际映射型号收敛；不支持的档位报 `UNSUPPORTED_REASONING_EFFORT`，不静默降级。 |
 | 图片输入未接入 | 两条路由首期只声明文本输入。 | 图片块请求报 `UNSUPPORTED_MODALITY`；先把图片内容转成文本再发送。 |
 | 温度并非总可用 | 能力表对 Gemini 4 系与部分 3.x 型号标注不支持自定义温度。 | 这些型号不发送 `temperature`，在 DSH 侧改采样参数不会生效。 |
-| Vertex 区域可用性 | `global` / `us` / `eu` 与单区域提供的型号不同，目录按所选位置裁剪。 | 选不到需要的型号时改 `vertexLocation` 后重新拉取；手填模型 ID 仍按原样路由。 |
+| Vertex 区域可用性 | `global` / `us` / `eu` 与单区域提供的型号不同，目录按所选位置裁剪。 | 选不到需要的型号时改 `vertexLocation` 后重新拉取；已有模型配置不受拉取影响。 |
 | 上下文容量未知 | 未在能力表登记的型号不声明容量。 | 宿主压缩引擎对无容量路由会报错；优先选择已登记型号，或用 `modelOverrides.contextWindow` 显式给出。 |
 
 ## 排障

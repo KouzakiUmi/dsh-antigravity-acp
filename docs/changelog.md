@@ -9,6 +9,8 @@
 
 - DSH 组件列表显示 Google One、AI Studio、Vertex AI 和 Google Colab 的可读标题；内部组件 ID 更新为 google-one 系列，新增安全迁移旧 ID 的支持。npm 包路径、aistudio / vertex-ai provider 和会话模型 ID 不变。
 
+- Vertex AI 设置页移除手填模型 ID 输入框，保留目录拉取、已有列表与逐模型设置。
+
 ## 0.1.3 · 2026-11-30
 
 - **Vertex AI**：修正 Windows 宿主的凭据路径读取，支持盘符绝对路径、外层引号、`%APPDATA%` 和带 UTF-8 BOM 的 JSON。环境变量匹配 Windows 的大小写规则；显式凭据错误时提示来源，不悄悄切换到默认用户 ADC。

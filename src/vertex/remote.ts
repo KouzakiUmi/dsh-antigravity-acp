@@ -218,11 +218,11 @@ export class AgYVertexService extends TypertRemoteService {
         CANCELLED: 'Vertex AI 配置已变更，请重新拉取模型。',
         NO_ADAPTER: 'Vertex AI 已停用，请先启用并保存。',
         TIMEOUT: '拉取 Vertex AI 模型超时，请重试。',
-        REQUEST_LIMIT: 'Vertex AI 目录超出读取限制，请稍后重试或手动添加模型。',
+        REQUEST_LIMIT: 'Vertex AI 目录超出读取限制，请稍后重试。',
         RATE_LIMIT: 'Vertex AI 目录请求过于频繁，请稍后重试。',
         AGY_INVALID_PROXY: 'Vertex AI 的代理配置无效，请检查代理地址。',
       }))
-      return { status: 'error', message: vertexCredentialErrorMessage(error) ?? (code === undefined ? undefined : messages.get(code)) ?? '无法拉取 Vertex AI 模型，请检查连接或手动添加模型。' }
+      return { status: 'error', message: vertexCredentialErrorMessage(error) ?? (code === undefined ? undefined : messages.get(code)) ?? '无法拉取 Vertex AI 模型，请检查连接后重试。' }
     }
   }
 }

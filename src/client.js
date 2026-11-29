@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
       { key: 'vertexEnabled', group: 'vertex', checkbox: true, label: msg('使用 Vertex AI'), hint: msg('独立模型路由，使用宿主已有的 Google 应用默认凭据（ADC）。') },
       { key: 'vertexProject', group: 'vertex', label: msg('Google Cloud 项目'), placeholder: 'example-project' },
       { key: 'vertexLocation', group: 'vertex', label: msg('Vertex AI 区域'), placeholder: 'global' },
-      { key: 'vertexModels', group: 'vertex', lines: true, label: msg('Gemini 发布商模型 ID'), placeholder: 'gemini-4-hydrogen', hint: msg('每行一个模型 ID。模型须在所选项目与区域可用。') },
+      { key: 'vertexModels', group: 'vertex', lines: true, hidden: true, label: msg('Vertex AI 模型列表') },
       { key: 'vertexServiceAccountKey', group: 'vertex', label: msg('服务账号密钥文件路径'), placeholder: '%APPDATA%\\gcloud\\vertex-runner.json', hint: msg('填写宿主上的 JSON 绝对路径（Windows 支持 %APPDATA%）；留空则读宿主的 GOOGLE_APPLICATION_CREDENTIALS，未设置时才走 gcloud 默认凭据。修改系统环境变量后请完全退出并重启 DSH。') },
       { key: 'proxyUrl', group: 'network', label: msg('出网代理'), placeholder: 'http://127.0.0.1:7890', hint: msg('留空继承宿主代理环境。') },
     ]
@@ -1153,7 +1153,7 @@ window.__ModuleLoader__.load({
         setStatus({ kind: 'ok', text: msg('已撤销未保存修改。') })
       }
 
-      const fieldsFor = (group) => FIELDS.filter((field) => field.group === group)
+      const fieldsFor = (group) => FIELDS.filter((field) => field.group === group && !field.hidden)
       const fieldProps = { draft, dirtyKeys, conflicts, disabled: editingDisabled, editField }
        const tabsId = React.useId()
        const pages = [['aistudio', t('AI Studio')], ['vertex', 'Vertex AI']]
@@ -1230,7 +1230,7 @@ window.__ModuleLoader__.load({
              h(VertexCatalogAction, { key: `${vertexUsageKey}:${vertexScopeDirty}`, readModels: props.readVertexModels,
                scope: savedVertexScope, scopeDirty: vertexScopeDirty, disabled: editingDisabled, mergeModels: mergeVertexModels }),
             h(ModelOverrideList, { rows: vertexModelRows(draft.vertexModels), overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
-              emptyHint: '填写 Gemini 发布商模型 ID 后，这里会显示可编辑的模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' })),
+              emptyHint: '点击「拉取模型」从 Vertex AI 目录添加模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' })),
           settingsPage === 'vertex' ? h(VertexUsagePanel, {
             key: vertexUsageKey,
             active: settingsPage === 'vertex',

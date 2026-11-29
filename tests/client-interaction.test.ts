@@ -382,17 +382,16 @@ describe('settings card with real React state and effects', () => {
     const id = 'vertex-ai-gemini-4-hydrogen'
     const service = transport(document({ vertexEnabled: true, vertexProject: 'example-project', vertexLocation: 'global',
       vertexModels: ['gemini-4-hydrogen'], modelOverrides: { [id]: { name: 'Hydrogen on Vertex' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
+    const { renderer } = await mount(service.remote, controlWith(), undefined, async () => ({ status: 'ok', ids: ['gemini-4-neon'] }))
     const vertex = renderer.root.findByProps({ id: button(renderer, 'Vertex AI').props['aria-controls'] })
     await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
     expect(vertex.props.style.display).toBe('flex')
     expect(modelControl(renderer, 'enabled', id).props.checked).toBe(true)
     expect(modelControl(renderer, 'name', id).props.value).toBe('Hydrogen on Vertex')
     expect(renderer.root.findAllByProps({ name: 'model-effort-' + id })).toHaveLength(0)
-    await act(async () => {
-      fieldInput(renderer, 'vertexModels').props.onChange({ target: { value: 'gemini-4-hydrogen\n gemini-4-neon \n' } })
-      modelControl(renderer, 'enabled', id).props.onChange({ target: { checked: false } })
-    })
+    expect(renderer.root.findAllByProps({ name: 'vertexModels' })).toHaveLength(0)
+    await act(async () => { await button(renderer, '拉取模型').props.onClick() })
+    await act(async () => { modelControl(renderer, 'enabled', id).props.onChange({ target: { checked: false } }) })
     expect(modelControl(renderer, 'enabled', 'vertex-ai-gemini-4-neon').props.checked).toBe(true)
     await act(async () => { await button(renderer, '保存').props.onClick() })
     expect(service.mutate.mock.calls[0]![1]).toEqual(expect.arrayContaining([
@@ -439,7 +438,6 @@ describe('settings card with real React state and effects', () => {
     expect(page.findByProps({ name: `model-name-${prefix + old}` })).toBe(oldInput)
     await act(async () => { page.findByProps({ 'aria-label': '搜索模型' }).props.onChange({ target: { value: 'Chosen legacy' } }) })
     expect(toggles().map(node => node.props.name)).toEqual([`model-enabled-${prefix + manual}`])
-    if (route === 'vertex') expect(fieldInput(renderer, 'vertexModels').props.value).toContain(nonchat)
     await act(async () => { await button(renderer, '保存').props.onClick() })
     expect(service.mutate.mock.calls[0]![1]).toEqual([{ op: 'set', path: ['modelOverrides'], value: {
       [prefix + old]: { enabled: true }, [prefix + manual]: { enabled: true, name: 'Chosen legacy' },
@@ -482,7 +480,7 @@ describe('settings card with real React state and effects', () => {
     expect(button(renderer, '隐藏筛选结果').props.disabled).toBe(true)
   })
 
-  it('Vertex 拉取不自动调用、不自动保存；空范围可拉取并合并到最新草稿', async () => {
+  it('Vertex 拉取不自动调用、不自动保存；空范围可拉取并保留已有模型', async () => {
     const service = transport(document({ vertexModels: ['gemini-manual'], modelOverrides: { 'vertex-ai-gemini-manual': { name: 'Custom' } } }))
     const pending = deferred<unknown>()
     const read = vi.fn().mockReturnValue(pending.promise)
@@ -497,17 +495,16 @@ describe('settings card with real React state and effects', () => {
     expect(renderedText(renderer)).toContain('AUTH: test ADC unavailable')
     await act(async () => { await button(renderer, '拉取模型').props.onClick() })
     expect(renderedText(renderer)).toContain('发布商目录未返回 Gemini 模型。')
-    expect(fieldInput(renderer, 'vertexModels').props.value).toBe('gemini-manual')
+    expect(modelControl(renderer, 'name', 'vertex-ai-gemini-manual').props.value).toBe('Custom')
     await act(async () => { void button(renderer, '拉取模型').props.onClick() })
     expect(button(renderer, '拉取模型').props.disabled).toBe(true)
-    await act(async () => { fieldInput(renderer, 'vertexModels').props.onChange({ target: { value: 'gemini-manual\ngemini-typed' } }) })
     await act(async () => { pending.resolve({ status: 'ok', ids: [' gemini-catalog ', 'gemini-catalog', 'gemini-manual', 'invalid'] }) })
-    expect(fieldInput(renderer, 'vertexModels').props.value).toBe('gemini-manual\ngemini-typed\ngemini-catalog')
+    expect(modelControl(renderer, 'enabled', 'vertex-ai-gemini-catalog')).toBeDefined()
     expect(modelControl(renderer, 'name', 'vertex-ai-gemini-manual').props.value).toBe('Custom')
     expect(service.mutate).not.toHaveBeenCalled()
     expect(read.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ project: '', location: '' }]))
     await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('google-one', [{ op: 'set', path: ['vertexModels'], value: ['gemini-manual', 'gemini-typed', 'gemini-catalog'] }], 1)
+    expect(service.mutate).toHaveBeenCalledWith('google-one', [{ op: 'set', path: ['vertexModels'], value: ['gemini-manual', 'gemini-catalog'] }], 1)
   })
 
   it('Vertex 用量面板渲染本地 token、费用估算与配额', async () => {
@@ -548,7 +545,9 @@ describe('settings card with real React state and effects', () => {
     await act(async () => { await button(renderer, '保存').props.onClick() })
     await act(async () => { await button(renderer, '拉取模型').props.onClick() })
     await act(async () => { old.resolve({ status: 'ok', ids: ['gemini-stale'] }) })
-    expect(fieldInput(renderer, 'vertexModels').props.value).toBe('gemini-manual\ngemini-fresh')
+    expect(modelControl(renderer, 'enabled', 'vertex-ai-gemini-manual')).toBeDefined()
+    expect(modelControl(renderer, 'enabled', 'vertex-ai-gemini-fresh')).toBeDefined()
+    expect(renderer.root.findAllByProps({ name: 'model-enabled-vertex-ai-gemini-stale' })).toHaveLength(0)
     expect(read.mock.calls).toEqual([[{ project: 'old-project', location: 'global' }], [{ project: 'old-project', location: 'us-central1' }]])
   })
 
