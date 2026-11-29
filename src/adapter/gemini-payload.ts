@@ -2,7 +2,7 @@ import type { RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { AdapterRequestOptions } from './request-options.js'
 import { llmError } from '../runtime/llm-error.js'
 import { containsControl } from '../proxy/gemini-stream.js'
-import { buildProxyFunctionDeclarations } from '../proxy/replay.js'
+import { buildProxyFunctionDeclarations } from './gemini-tools.js'
 import { geminiGenerationConfig, type resolveGeminiControls } from './gemini-model-controls.js'
 
 export type GeminiReplayBlockKind = 'text' | 'reasoning' | 'tool-call'

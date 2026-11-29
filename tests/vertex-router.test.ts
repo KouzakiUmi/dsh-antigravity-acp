@@ -54,3 +54,32 @@ it('delays registration for dependencies, refreshes live models and cleans up wh
     await subprocess.dispose()
   } finally { await ctx.fiber.dispose() }
 })
+
+it('passes the configured service account key into the ADC lookup chain', async () => {
+  const bus: VertexSettingsBus = {
+    enabled: () => true, project: () => 'fixture-project', location: () => 'global', models: () => [],
+    modelSettings: () => ({}), proxySettings: () => ({}), serviceAccountKey: () => '/tmp/sa.json',
+    subscribe: () => () => {},
+  }
+  const ctx = new Context()
+  const spawn = vi.fn<SubprocessRuntime['spawn']>()
+  class KeyProcess extends SubprocessRuntime {
+    override resolveExecutable = vi.fn<SubprocessRuntime['resolveExecutable']>()
+    override spawn = spawn as SubprocessRuntime['spawn']
+    override spawnTerminal = vi.fn<SubprocessRuntime['spawnTerminal']>()
+    override terminalEnvironment = vi.fn<SubprocessRuntime['terminalEnvironment']>()
+  }
+  try {
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(scope => { scope.provide('antigravityVertexSettings', bus) })
+    ctx.plugin(row)
+    const subprocess = await ctx.plugin(KeyProcess)
+    await vi.waitFor(() => expect(ctx.llm.listProviders().map(p => p.id)).toEqual(['vertex-ai']))
+    const catalog = ctx.get('antigravityVertexCatalog')
+    if (catalog === undefined) throw new Error('Vertex catalog service did not mount')
+    // 配置了密钥就必须走文件解析：读不到时 gcloud 回退路径不应被触发。
+    await expect(catalog.models()).rejects.toMatchObject({ code: 'AUTH' })
+    expect(spawn).not.toHaveBeenCalled()
+    await subprocess.dispose()
+  } finally { await ctx.fiber.dispose() }
+})

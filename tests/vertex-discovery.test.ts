@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { VertexAdapter } from '../src/vertex/adapter.js'
+import { VertexUsageStore } from '../src/vertex/usage.js'
 import { validVertexScope } from '../src/vertex/endpoints.js'
 import { resolveVertexScope } from '../src/vertex/environment.js'
 import type { VertexSettingsBus } from '../src/vertex/settings-bus.js'
@@ -12,7 +13,7 @@ function setup() {
   }
   const fetch = vi.fn<typeof globalThis.fetch>()
   const token = vi.fn(async (_signal: AbortSignal) => 'fixture-adc-token')
-  return { state, fetch, token, adapter: new VertexAdapter({ settings, fetch, token }) }
+  return { state, fetch, token, adapter: new VertexAdapter({ settings, fetch, token, usage: new VertexUsageStore(), usageIdentity: () => 'fixture' }) }
 }
 
 const model = (id: string) => ({ name: `publishers/google/models/${id}` })
