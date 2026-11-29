@@ -5,6 +5,10 @@
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
 
+## 未发布
+
+- DSH 组件列表显示 Google One、AI Studio、Vertex AI 和 Google Colab 的可读名称，保持包路径与组件 ID 不变。
+
 ## 0.1.3 · 2026-11-30
 
 - **Vertex AI**：修正 Windows 宿主的凭据路径读取，支持盘符绝对路径、外层引号、`%APPDATA%` 和带 UTF-8 BOM 的 JSON。环境变量匹配 Windows 的大小写规则；显式凭据错误时提示来源，不悄悄切换到默认用户 ADC。

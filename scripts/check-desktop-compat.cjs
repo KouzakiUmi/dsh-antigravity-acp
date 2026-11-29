@@ -24,7 +24,13 @@ async function main() {
   const peers = new Set(Object.keys(manifest.peerDependencies))
   const coreImports = new Set()
   const semver = require(path.join(modules, 'semver'))
-  const { createRuntimeResolution, evaluatePluginCompatibility, getDshRuntimeVersion } = await import(host('@deepseek-ai/dsh-app-boot'))
+  const { createRuntimeResolution, evaluatePluginCompatibility, getDshRuntimeVersion, readPluginMeta } = await import(host('@deepseek-ai/dsh-app-boot'))
+  const metadataParent = pathToFileURL(path.join(rootDir, 'package.json')).href
+  for (const [suffix, title] of [['', 'Google One'], ['/aistudio', 'AI Studio'], ['/vertex', 'Vertex AI'], ['/colab', 'Google Colab']]) {
+    const meta = readPluginMeta(manifest.name + suffix, metadataParent)
+    assert.deepEqual(meta?.title, { en: title, zh: title })
+    assert(meta?.description?.en && meta?.description?.zh && !meta.error)
+  }
   const runtime = getDshRuntimeVersion()
   assert.equal(evaluatePluginCompatibility(manifest, {}, runtime), undefined)
   assert(evaluatePluginCompatibility(manifest, {}, '0.2.2-rc.3'), 'The previous core baseline must be rejected')

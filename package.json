@@ -32,6 +32,9 @@
     "./aistudio": "./dist/aistudio/index.js",
     "./vertex": "./dist/vertex/index.js",
     "./colab": "./dist/colab/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./aistudio/locale/*.json": "./locale/aistudio/*.json",
+    "./vertex/locale/*.json": "./locale/vertex/*.json",
     "./colab/locale/*.json": "./locale/colab/*.json"
   },
   "engines": {
@@ -57,6 +60,9 @@
     "README.md",
     "docs",
     "scripts/migrate-profile.mjs",
+    "locale/*.json",
+    "locale/aistudio/*.json",
+    "locale/vertex/*.json",
     "locale/colab/*.json",
     "LICENSE"
   ],
