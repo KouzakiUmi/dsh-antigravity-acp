@@ -643,3 +643,29 @@ describe('settings card with real React state and effects', () => {
     expect(overrides['aistudio-gemini-4-argon']).toBeUndefined()
   })
 })
+
+it('AUDIT: registered AI Studio must not show route unregistered', async () => {
+  const service = transport(document({ aistudioEnabled: true }))
+  service.remote.llm.listProviders = async () => [{ id: 'aistudio' }]
+  const { renderer } = await mount(service.remote)
+  expect(renderedText(renderer)).toContain('已就绪')
+  expect(renderedText(renderer)).not.toContain('路由未注册')
+  await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
+  expect(renderedText(renderer)).toContain('路由未注册')
+})
+
+it('AUDIT: changing the saved Vertex project during a quota refresh must ignore the old result', async () => {
+  const service = transport(document({ vertexEnabled: true, vertexProject: 'old-project', vertexLocation: 'global' }))
+  const old = deferred<unknown>()
+  const quota = (label: string) => ({ status: 'ok', fetchedAt: '2026-11-29T12:00:00.000Z',
+    metrics: [{metric: label, displayName: label, unit: 'rpm', limits: [{value: 2}]}], usage: [] })
+  const read = vi.fn(async (scope: { project: string }) => scope.project === 'old-project' ? old.promise : quota('NEW-PROJECT'))
+  const { renderer } = await mount(service.remote, undefined, undefined, undefined, undefined, read)
+  await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
+  expect(read).toHaveBeenCalledTimes(1)
+  await act(async () => { service.change(document({ vertexEnabled: true, vertexProject: 'new-project', vertexLocation: 'global' }, 2)) })
+  expect(fieldInput(renderer, 'vertexProject').props.value).toBe('new-project')
+  await act(async () => { old.resolve(quota('OLD-PROJECT')) })
+  expect(renderedText(renderer)).not.toContain('OLD-PROJECT')
+  expect(renderedText(renderer)).toContain('NEW-PROJECT')
+})

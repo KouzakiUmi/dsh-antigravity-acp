@@ -6,7 +6,8 @@ import { createLiveProxiedFetch } from '../runtime/proxied-fetch.js'
 import { resolveHttpsProxy } from '../runtime/proxy-env.js'
 import { readVertexAccessToken } from './adc.js'
 import { VertexAdapter } from './adapter.js'
-import { VERTEX_PROVIDER_ID } from './endpoints.js'
+import { validVertexScope, VERTEX_PROVIDER_ID } from './endpoints.js'
+import { AgYVertexService } from './remote.js'
 import { resolveVertexScope } from './environment.js'
 import { VertexPricingService, type VertexPricingResult } from './pricing.js'
 import { fetchVertexQuota, type VertexQuotaRequest, type VertexQuotaResult } from './quota.js'
@@ -42,27 +43,40 @@ function mount(ctx: Context): void {
     settings.serviceAccountKey?.() ?? '',
   ])
   const adapter = new VertexAdapter({ settings, fetch, token, usage: usageStore, usageIdentity })
-  ctx.provide('antigravityVertexCatalog', { models: () => adapter.discoverModels() })
-  ctx.provide('antigravityVertexUsage', {
+  const catalog = { models: () => adapter.discoverModels() }
+  ctx.provide('antigravityVertexCatalog', catalog)
+  const usage = {
     snapshot: () => {
       const snapshot = usageStore.snapshot()
       const scope = resolveVertexScope(settings.project(), settings.location())
       const cost = pricing.estimate(snapshot, scope.location)
       return cost === undefined ? snapshot : { ...snapshot, cost }
     },
-  })
-  ctx.provide('antigravityVertexQuotas', {
-    fetch: async (request: VertexQuotaRequest) => {
+  }
+  ctx.provide('antigravityVertexUsage', usage)
+  const quotas = {
+    fetch: async (request: VertexQuotaRequest): Promise<VertexQuotaResult> => {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 60_000)
       try {
-        return await fetchVertexQuota({ ...request, token: await token(controller.signal), fetch, signal: controller.signal })
-      } catch (error) {
-        return { status: 'error', message: error instanceof Error ? error.message : String(error) }
+        const scope = resolveVertexScope(request.project, request.location)
+        if (!validVertexScope(scope)) return { status: 'error', message: '请保存有效的 Vertex AI 项目与区域，或设置宿主环境变量。' }
+        const accessToken = await token(controller.signal)
+        return await fetchVertexQuota({ ...request, ...scope, token: accessToken, fetch, signal: controller.signal })
+      } catch {
+        return { status: 'error', message: '无法读取 Vertex AI 配额，请检查应用默认凭据（ADC）与网络。' }
       } finally { clearTimeout(timer) }
     },
-  })
+  }
+  ctx.provide('antigravityVertexQuotas', quotas)
   ctx.provide('antigravityVertexPricing', { load: (refresh: boolean) => pricing.load(refresh) })
+  ctx.plugin(AgYVertexService, {
+    catalog: () => catalog,
+    savedScope: () => settings.savedScope?.() ?? { project: settings.project()?.trim() ?? '', location: settings.location()?.trim() ?? '' },
+    usage: usage.snapshot,
+    quotas: quotas.fetch,
+    pricing: (refresh: boolean) => pricing.load(refresh),
+  })
   let unregister: (() => void) | undefined
   const refresh = () => {
     adapter.syncScope()

@@ -81,8 +81,7 @@ function mountAistudioRouter(ctx: Context, bus: AistudioSettingsBus, readCredent
   ctx.provide('antigravityAistudioCatalog', { models: (force: boolean) => adapter.discoverModels(force) })
 
   // 设置页 AI Studio Tab 的 remote 服务：目录读取 + 手动 key 写入（只写不回显）+ 掩码状态。
-  // 一个包只注册一次 Host contribution，AGY_AISTUDIO_INVOCATIONS 已由 registerAgYQuotaRemote
-  // 合并进同一 contribution；这里只实例化服务（TypertRemoteService 基类向 typert 注册）。
+  // 主入口统一注册两套 Host 描述符；这里只挂载 AI Studio 服务。
   ctx.plugin(AgYAistudioService, {
     adapter,
     credentials: readCredentials,

@@ -6,6 +6,16 @@
 
 0.1.0 起 ACP 模式与代理模式已移除，随之删除的配置字段有 `acpEnabled` / `proxyMode` / `autoWarmup` / `binaryPath` / `autoDownload` / `acpVersion` / `extraArgs` / `agyCliPath` / 各段超时与字节预算 / `maxConcurrentSessions` / `queueTimeoutMs` / `reuseSessions` / `resumeSessions` / `keepProcessAfterCancel` / `cancelGraceMs` / `idleRecycleMs` / `orchestrator` / `features` / `cliQuotaEnabled`。这些键留在旧配置里会被忽略，不再出现在设置页。
 
+## 从旧包名迁移 DSH 配置
+
+旧版 `dsh-bundle-antigravity-host` 的覆盖项仍使用旧包名时，DSH 会因 `name mismatch` 跳过。先确认目标 Profile 安装的新包为 `dsh-google-one`，并停用旧包，避免两个包同时注册服务。新旧包沿用相同的组件 ID；本工具只迁移可识别的包名匹配条件，不更改任何设置值或凭据。不同组件 ID 的历史 Colab 覆盖项须在插件管理页重新启用，工具不会自动猜测。
+
+```console
+node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<目标Profile>/cordis.patch.yml"
+```
+
+默认只预览。核对目标后，关闭 DSH 再加 `--write` 执行；工具会保留一份旁路备份，再重新打开 DSH 生效。若无旧覆盖项，不会改写文件。
+
 ## 配置清单
 
 | 字段 | 默认值 | 作用与限制 |

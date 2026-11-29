@@ -25,7 +25,6 @@ window.__ModuleLoader__.load({
     /* @include client-i18n/en-ui.js */
     /* @include client-i18n/en-host.js */
     /* @include client-i18n/core.js */
-    const PROVIDER = 'antigravity-acp'
     const VERTEX_MODEL_PREFIX = 'vertex-ai-'
     const VERTEX_MODEL_PATTERN = /^gemini-[a-z0-9](?:[a-z0-9.-]{0,119}[a-z0-9])?$/u
     /** Settings namespace projected from Config's volatile fields in src/settings.ts. */
@@ -666,7 +665,7 @@ window.__ModuleLoader__.load({
       const scope = React.useMemo(() => {
         try { return JSON.parse(scopeJson) } catch { return undefined }
       }, [scopeJson])
-      const modelList = React.useMemo(() => (Array.isArray(models) ? models : []), [models])
+
       const [usage, setUsage] = React.useState(undefined)
       const [quota, setQuota] = React.useState(undefined)
       const [pricing, setPricing] = React.useState(undefined)
@@ -698,7 +697,7 @@ window.__ModuleLoader__.load({
         quotaPending.current = true
         setQuotaBusy(true)
         try {
-          const next = await readQuotas(scope, modelList)
+          const next = await readQuotas(scope, models)
           if (activeRef.current) setQuota(next)
         } catch {
           if (activeRef.current) setQuota({ status: 'error', message: '读取配额失败。' })
@@ -706,7 +705,7 @@ window.__ModuleLoader__.load({
           quotaPending.current = false
           if (activeRef.current) setQuotaBusy(false)
         }
-      }, [readQuotas, scope, modelList])
+      }, [readQuotas, scope, models])
 
       const refreshPricing = React.useCallback(async (force) => {
         if (!readPricing || pricingPending.current) return
@@ -727,8 +726,8 @@ window.__ModuleLoader__.load({
       }, [readPricing, refreshUsage])
 
       React.useEffect(() => {
-        activeRef.current = true
-        if (!active) return () => { activeRef.current = false }
+        activeRef.current = active
+        if (!active) return
         void refreshUsage()
         void refreshQuotas()
         void refreshPricing(false)
@@ -751,7 +750,7 @@ window.__ModuleLoader__.load({
       return h('section', { 'aria-label': t('Vertex AI 用量与费用'), style: { display: active ? 'grid' : 'none', gap: '10px' } },
         h(SectionHeading, { title: t('用量、配额与费用估算'), description: t('本地统计此 Host 进程发出的请求；Host 重启后归零。') ,
           action: h('button', { type: 'button', style: ACTION, 'aria-label': t('刷新 Vertex AI 用量与配额'), 'aria-busy': usageBusy || quotaBusy || undefined,
-            disabled: usageBusy || quotaBusy || !readUsage, onClick: () => { void refreshUsage(); void refreshQuotas() } }, t(usageBusy || quotaBusy ? '刷新中…' : '刷新')) }),
+            disabled: usageBusy || quotaBusy || (!readUsage && !readQuotas), onClick: () => { void refreshUsage(); void refreshQuotas() } }, t(usageBusy || quotaBusy ? '刷新中…' : '刷新')) }),
         h('div', { style: { ...PANEL, display: 'grid', gap: '10px' } },
           !usageOk
             ? h('p', { role: 'status', style: { margin: 0 } }, usage?.status === 'error' ? t('读取本地用量失败，可刷新重试。') : t('正在读取本地用量…'))
@@ -801,7 +800,8 @@ window.__ModuleLoader__.load({
               h('strong', null, t('Cloud Monitoring 最近 1 小时用量')),
               ...quota.usage.slice(0, 8).map((point, index) => h('span', { key: index, style: { opacity: .8 } },
                 `${point.metric.split('/').pop() ?? point.metric}${point.dimensions.base_model ? ` · ${point.dimensions.base_model}` : ''}: ${formatVertexNumber(point.value)}`)))
-              : quotaOk ? h('p', { style: { margin: 0, opacity: .7 } }, t('Cloud Monitoring 未返回配额用量数据（Google 仅对部分项目导出）；请以控制台「配额与系统限制」为准。')) : null)))
+              : quotaOk && !quota.monitoringMessage ? h('p', { style: { margin: 0, opacity: .7 } }, t('Cloud Monitoring 未返回配额用量数据（Google 仅对部分项目导出）；请以控制台「配额与系统限制」为准。')) : null,
+            quotaOk && quota.monitoringMessage ? h('p', { role: 'status', style: { margin: 0, opacity: .7 } }, quota.monitoringMessage) : null)))
     }
 
     function AntigravitySettingsCard(props) {
@@ -891,10 +891,10 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         let current = true
         Promise.resolve().then(() => remote?.llm?.listProviders?.()).then(unwrap).then((providers) => {
-          if (current && alive.current && Array.isArray(providers)) setRegistered(providers.some((row) => row?.id === PROVIDER))
-        }).catch(() => { if (current && alive.current) setRegistered(false) })
+          if (current && alive.current) setRegistered(Array.isArray(providers) ? providers.map(row => row?.id) : null)
+        }).catch(() => { if (current && alive.current) setRegistered(null) })
         return () => { current = false }
-      }, [remote])
+      }, [remote, view?.revision, settingsPage])
 
       const editField = React.useCallback((key, value) => {
         if (savingRef.current) return
@@ -1115,6 +1115,12 @@ window.__ModuleLoader__.load({
       const aistudioRows = aistudioModelRows(aistudioModels, draft[OVERRIDES_KEY])
       const editingDisabled = loading || saving || !view || !writable
       const savedVertexScope = vertexScope(baseline.current)
+      const savedVertexModelLines = baseline.current.vertexModels
+      const savedVertexModels = React.useMemo(() => {
+        const ids = vertexModelLines(savedVertexModelLines)
+        return ids.length > 0 ? ids : undefined
+      }, [savedVertexModelLines])
+      const vertexUsageKey = JSON.stringify([savedVertexScope, savedVertexModels, baseline.current.vertexServiceAccountKey, baseline.current.vertexEnabled])
       const vertexScopeDirty = dirtyKeys.includes('vertexProject') || dirtyKeys.includes('vertexLocation')
       const connectionSettingsDirty = dirtyKeys.some(key => key === 'proxyUrl' || key === 'proxyBypass')
       const discardDraft = () => {
@@ -1155,7 +1161,9 @@ window.__ModuleLoader__.load({
        }, label)
       const readonly = !loading && view && !writable
       const saveVisible = dirtyKeys.length > 0 || loading || readonly || conflicts.length > 0 || Boolean(status)
-      const modeColor = registered === false ? '#ef4444' : '#22c55e'
+      const routeId = settingsPage === 'vertex' ? 'vertex-ai' : 'aistudio'
+      const routeReady = registered?.includes(routeId) === true
+      const modeColor = routeReady ? '#22c55e' : registered == null ? '#8993a0' : '#ef4444'
 
       return h('div', { className: 'antigravity-settings-card', style: { padding: '6px 2px 24px', display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '760px', margin: '0 auto', boxSizing: 'border-box', lineHeight: 1.5 } },
         h('header', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
@@ -1163,7 +1171,7 @@ window.__ModuleLoader__.load({
             h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Google One'),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', opacity: .68 } },
               h(StatusDot, { color: modeColor }),
-              h('span', null, t(registered === false ? '路由未注册' : '已就绪'))))),
+              h('span', null, t(routeReady ? '已就绪' : registered == null ? '路由状态未知' : '路由未注册'))))),
         h('div', { role: 'region', 'aria-label': t('设置保存操作'), style: { position: 'sticky', top: 0, zIndex: 20, flexShrink: 0, margin: '-6px -6px 0', padding: '6px 0', display: saveVisible ? 'grid' : 'none', gap: '6px', background: 'var(--dsh-surface, Canvas)' } },
           h('div', { style: { display: 'grid', gap: '6px', padding: '10px 14px', borderRadius: '12px', backdropFilter: 'blur(12px)', border: dirtyKeys.length ? '1px solid rgba(59,130,246,.35)' : '1px solid var(--agy-line)', background: dirtyKeys.length ? 'rgba(59,130,246,.12)' : 'color-mix(in srgb, currentColor 6%, transparent)' } },
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
@@ -1208,12 +1216,13 @@ window.__ModuleLoader__.load({
             h(ModelOverrideList, { rows: vertexModelRows(draft.vertexModels), overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
               emptyHint: '填写 Gemini 发布商模型 ID 后，这里会显示可编辑的模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' })),
           h(VertexUsagePanel, {
+            key: vertexUsageKey,
             active: settingsPage === 'vertex',
             readUsage: props.readVertexUsage,
             readQuotas: props.readVertexQuotas,
             readPricing: props.readVertexPricing,
             scopeJson: savedVertexScope,
-            models: draft.vertexModels,
+            models: savedVertexModels,
           })),
       )}
 

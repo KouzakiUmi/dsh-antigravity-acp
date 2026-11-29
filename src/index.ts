@@ -10,6 +10,9 @@
  * 通知它们刷新、并在卸载时逆序释放。不再 spawn 任何官方进程，也不持有登录态。
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type { InvocationDescriptor, TypertDisposer } from '@deepseek-ai/dsh-typert-protocol'
+import { AGY_AISTUDIO_INVOCATIONS } from './aistudio/remote.js'
+import { AGY_VERTEX_INVOCATIONS } from './vertex/remote.js'
 import { createAistudioSettingsBus } from './aistudio/settings-bus.js'
 import { resolveVertexScope } from './vertex/environment.js'
 import type { VertexSettingsBus } from './vertex/settings-bus.js'
@@ -32,6 +35,20 @@ export const inject = ['llm']
 
 export function apply(ctx: Context, input: AntigravityPluginConfig): void {
   const config = liveHostConfig(input)
+  ctx.inject(['typert'], scope => {
+    scope.effect(() => {
+      const registrar = scope.get('typert') as { register(contribution: {
+        package: string; face: 'host'; schemas: []; model: { services: []; events: []; objects: [] }
+        invocations: readonly InvocationDescriptor[]
+      }): TypertDisposer } | undefined
+      if (typeof registrar?.register !== 'function') return () => {}
+      return registrar.register({
+        package: 'dsh-google-one', face: 'host', schemas: [],
+        model: { services: [], events: [], objects: [] },
+        invocations: [...AGY_AISTUDIO_INVOCATIONS, ...AGY_VERTEX_INVOCATIONS],
+      })
+    })
+  })
 
   // ------------------------------------------------------------- AI Studio
   // aistudioEnabled / aistudioCredentialRef 只从 volatile 配置读；AI Studio 行订阅。
@@ -63,6 +80,7 @@ function provideVertexSettings(ctx: Context, config: AntigravityHostConfig): () 
     enabled: () => config.vertexEnabled === true,
     project: () => scope().project,
     location: () => scope().location,
+    savedScope: () => ({ project: config.vertexProject?.trim() ?? '', location: config.vertexLocation?.trim() ?? '' }),
     models: () => config.vertexModels ?? [],
     modelSettings: () => ({ modelOverrides: config.modelOverrides }),
     proxySettings: () => ({ proxyUrl: config.proxyUrl, proxyBypass: config.proxyBypass }),

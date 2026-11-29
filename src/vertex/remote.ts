@@ -176,7 +176,15 @@ export class AgYVertexService extends TypertRemoteService {
   }
 
   async quotas(request: unknown): Promise<VertexQuotaResult> {
-    return await this._options.quotas(parseQuotaRequest(request))
+    const parsed = parseQuotaRequest(request)
+    const matches = () => {
+      const saved = this._options.savedScope()
+      return saved.project === parsed.project && saved.location === parsed.location
+    }
+    const changed = { status: 'error', message: 'Vertex AI 配置已变更，请重新刷新配额。' } as const
+    if (!matches()) return changed
+    const result = await this._options.quotas(parsed)
+    return matches() ? result : changed
   }
 
   async pricing(request: unknown): Promise<VertexPricingResult> {

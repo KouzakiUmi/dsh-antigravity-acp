@@ -4,6 +4,7 @@ export interface VertexSettingsBus {
   enabled(): boolean
   project(): string
   location(): string
+  savedScope?(): { project: string; location: string }
   models(): readonly string[]
   modelSettings(): { modelOverrides?: Record<string, ModelOverride> }
   proxySettings(): { proxyUrl?: string; proxyBypass?: string }

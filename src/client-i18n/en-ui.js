@@ -219,6 +219,7 @@ const EN_UI = {
   '连接': 'Connection',
   '模型': 'Models',
   '高级': 'Advanced',
+  '路由状态未知': 'Route status unknown',
   '路由未注册': 'Route not registered',
       '正在刷新…': 'Refreshing…',
   '常用设置': 'Common settings',

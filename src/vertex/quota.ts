@@ -143,9 +143,10 @@ async function fetchUsage(project: string, token: string, signal: AbortSignal, f
       result = await getJson(`${MONITORING}/projects/${encodeURIComponent(project)}/timeSeries?${params}`, token, signal, fetcher, project)
     } catch (error) {
       if (signal.aborted) throw error
-      problems.push(error instanceof Error ? error.message : String(error))
+      problems.push('Cloud Monitoring 请求失败。')
       continue
     }
+    if (result.status === 200 && isRecord(result.body) && result.body.timeSeries === undefined) continue
     if (result.status === 404) continue // 该指标未导出（多数项目如此），不算错误。
     if (result.status !== 200 || !isRecord(result.body) || !Array.isArray(result.body.timeSeries)) {
       problems.push(`Monitoring ${metric.split('/').pop()} HTTP ${result.status}`)
@@ -155,7 +156,7 @@ async function fetchUsage(project: string, token: string, signal: AbortSignal, f
       if (!isRecord(series) || !isRecord(series.metric) || !Array.isArray(series.points)) continue
       const labels = series.metric.labels
       const dimensions = isRecord(labels) ? Object.fromEntries(Object.entries(labels).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {}
-      const point = series.points.findLast(item => isRecord(item) && isRecord(item.value))
+      const point = series.points.find(item => isRecord(item) && isRecord(item.value))
       if (point === undefined || !isRecord(point.value)) continue
       const raw = point.value.int64Value ?? point.value.doubleValue
       const value = typeof raw === 'string' ? Number(raw) : typeof raw === 'number' ? raw : undefined
@@ -187,31 +188,40 @@ export async function fetchVertexQuota(options: {
   const metricNames = metricsForLocation(location)
   const metrics: VertexQuotaMetric[] = []
   const problems: string[] = []
+  let denied = 0
+  let readable = 0
   await Promise.all(metricNames.map(async (metricName) => {
     const url = `${SERVICE_USAGE}/projects/${encodeURIComponent(project)}/services/${SERVICE}/consumerQuotaMetrics/${encodeURIComponent(metricName)}`
     try {
       const result = await getJson(url, token, signal, fetcher, project)
-      if (result.status === 404 || result.status === 403) return // 该指标对当前项目不可见，跳过。
+      if (result.status === 401 || result.status === 403) { denied++; return }
+      if (result.status === 404) return // 该指标不存在，不等同于无权限。
       if (result.status !== 200) {
         problems.push(`Service Usage HTTP ${result.status}`)
         return
       }
+      readable++
       const parsed = parseMetric(result.body, metricName, models)
       if (parsed !== undefined && parsed.limits.length > 0) metrics.push(parsed)
     } catch (error) {
       if (signal.aborted) throw error
-      problems.push(error instanceof Error ? error.message : String(error))
+      problems.push('Service Usage 配额请求失败。')
     }
   }))
   if (signal.aborted) return { status: 'error', message: '配额读取已取消。' }
+  if (readable === 0 && denied > 0) {
+    return { status: 'error', message: 'Service Usage 拒绝读取配额（401/403），请检查凭据与项目权限。' }
+  }
+  if (readable === 0 && problems.length > 0) return { status: 'error', message: 'Service Usage 配额读取失败，请重试。' }
+  if (denied > 0) problems.push('Service Usage 的部分配额指标无权读取（401/403）。')
   let usage: { points: VertexQuotaUsagePoint[]; message?: string }
   try {
     usage = await fetchUsage(project, token, signal, fetcher)
   } catch (error) {
     if (signal.aborted) return { status: 'error', message: '配额读取已取消。' }
-    usage = { points: [], message: error instanceof Error ? error.message : String(error) }
+    usage = { points: [], message: 'Cloud Monitoring 请求失败。' }
   }
-  const message = [problems, usage.message].filter(Boolean).join('；')
+  const message = [...problems, usage.message].filter(Boolean).join('；')
   return {
     status: 'ok',
     fetchedAt: new Date().toISOString(),

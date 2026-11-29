@@ -176,7 +176,7 @@ describe('browser client module', () => {
     const card = loadRegistrations().get('antigravity-acp')!.component
     const tree = card({ remote: {}, aistudioControl })
     const text = texts(tree).join(' ')
-    expect(text).toContain('已就绪')
+    expect(text).toContain('路由状态未知')
     expect(text).toContain('AI Studio')
     expect(elements(tree).some(item => item.props['aria-label'] === '模型列表')).toBe(false)
     expect(text).not.toContain('首次')
@@ -308,27 +308,22 @@ describe('browser client module', () => {
     expect(calls.on).toContain('settings/document-updated')
   })
 
-  it('provider 已注册时渲染出「已注册」提示', async () => {
+  it('provider 探测完成前不冒报已就绪，查询后保存实际路由', async () => {
     const Card = loadCard()
     const remote = {
       settings: { describe: async () => ({ ok: true, value: { writable: true, namespaces: [] } }) },
-      llm: { listProviders: async () => ({ ok: true, value: [{ id: 'antigravity-acp' }] }) },
+      llm: { listProviders: async () => ({ ok: true, value: [{ id: 'aistudio' }] }) },
       $on: () => () => {},
     }
-
     const tree = Card({ remote })
-    await Promise.resolve()
-    await Promise.resolve()
-    await Promise.resolve()
-
-    // 没有真实目录来源时，卡片如实说明「未找到本路由」，而不是编造模型列表。
-    expect(texts(tree).join('\n')).toContain('已就绪')
+    expect(texts(tree).join('\n')).toContain('路由状态未知')
+    await vi.waitFor(() => expect(lastStateCalls).toContainEqual(['aistudio']))
   })
 
   it('宿主缺少 settings.describe 时降级为可读提示而不是崩溃', () => {
     const Card = loadCard()
     const tree = Card({ remote: {} })
-    expect(texts(tree).join('\n')).toContain('已就绪')
+    expect(texts(tree).join('\n')).toContain('路由状态未知')
   })
 
   it('remote.<ns> 属性访问抛「without inject」时降级，绝不把异常抛出组件', () => {
@@ -350,7 +345,7 @@ describe('browser client module', () => {
     // 异常若穿出组件，React 侧会击穿 settings.section 卡片并弄坏设置页。
     expect(() => Card({ remote })).not.toThrow()
     const tree = Card({ remote })
-    expect(texts(tree).join('\n')).toContain('已就绪')
+    expect(texts(tree).join('\n')).toContain('路由状态未知')
   })
 
   it('设置页只经 settings.describe/listProviders 取数，绝不调用宿主不存在的 llm.listModels', async () => {
