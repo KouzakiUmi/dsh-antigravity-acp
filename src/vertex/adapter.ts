@@ -11,7 +11,7 @@ import { filterConfiguredVertexModelsForLocation, listConfiguredVertexModels } f
 import { discoverVertexModels } from './discovery.js'
 import { resolveVertexScope } from './environment.js'
 import type { VertexRateLimitDetails, VertexUsageStore } from './usage.js'
-import { validVertexScope, vertexStreamUrl, VERTEX_LABEL, VERTEX_PROVIDER_ID } from './endpoints.js'
+import { validVertexScope, vertexWireCatalogId, vertexStreamUrl, VERTEX_LABEL, VERTEX_PROVIDER_ID } from './endpoints.js'
 import type { VertexTarget } from './endpoints.js'
 import { vertexReplayBlocks, vertexReplayState } from './replay.js'
 import type { VertexSettingsBus } from './settings-bus.js'
@@ -54,7 +54,7 @@ export class VertexAdapter extends LlmAdapter {
 
   override providerInfo(provider: string): LlmProviderInfo {
     if (provider !== VERTEX_PROVIDER_ID) throw llmError('未知的 Vertex AI 路由', 'NO_ADAPTER')
-    return { id: VERTEX_PROVIDER_ID, name: 'Google Vertex AI' }
+    return { id: VERTEX_PROVIDER_ID, name: 'Vertex AI' }
   }
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
@@ -62,7 +62,7 @@ export class VertexAdapter extends LlmAdapter {
     const { settings } = this.options
     if (this.disposed || !settings.enabled() || !validVertexScope(this.scope())) return []
     const served = filterConfiguredVertexModelsForLocation(this.catalog(), this.scope().location)
-    return served.filter(entry => entry.enabled).map(({ controls, resolvedContextWindow, ...entry }) => entry)
+    return served.filter(entry => entry.enabled).map(({ controls, resolvedContextWindow, ...entry }) => ({ ...entry, id: vertexWireCatalogId(entry.id) }))
   }
 
   /** Explicit refresh only; Model Garden candidates never auto-register in the model selector. */
@@ -118,7 +118,7 @@ export class VertexAdapter extends LlmAdapter {
   private select(provider: string, id: string): Selection {
     this.providerInfo(provider)
     const { scope, generation } = this.activeScope()
-    const entry = this.catalog().find(item => item.id === id)
+    const entry = this.catalog().find(item => vertexWireCatalogId(item.id) === vertexWireCatalogId(id))
     if (entry === undefined) throw llmError('Vertex AI 模型未配置或映射的文本对话模型 ID 无效', 'INVALID_MODEL')
     const model: LlmResolvedModelInfo = {
       provider, id, name: entry.name, inputModalities: ['text'],

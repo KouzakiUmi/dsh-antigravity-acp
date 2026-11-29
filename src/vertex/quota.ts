@@ -5,7 +5,10 @@ const SERVICE = 'aiplatform.googleapis.com'
 const MONITORED_METRICS = [
   'aiplatform.googleapis.com/generate_content_requests_per_minute_per_project_per_base_model',
   'aiplatform.googleapis.com/generate_content_input_tokens_per_minute_per_base_model',
-]
+  'aiplatform.googleapis.com/global_generate_content_requests_per_minute_per_project_per_base_model',
+  'aiplatform.googleapis.com/global_generate_content_input_tokens_per_minute_per_base_model',
+] as const
+const MAX_MONITORING_PAGES = 3
 
 export interface VertexQuotaLimit {
   value: number
@@ -19,6 +22,7 @@ export interface VertexQuotaMetric {
 }
 export interface VertexQuotaUsagePoint {
   metric: string
+  location?: string
   dimensions: Record<string, string>
   value: number
   endTime: string
@@ -127,54 +131,73 @@ function parseMetric(body: unknown, metricName: string, models: string[] | undef
   }
 }
 
-async function fetchUsage(project: string, token: string, signal: AbortSignal, fetcher: typeof fetch): Promise<{ points: VertexQuotaUsagePoint[]; message?: string }> {
+function latestPoint(series: unknown, metric: string): VertexQuotaUsagePoint | undefined {
+  if (!isRecord(series) || !isRecord(series.metric) || !Array.isArray(series.points)) return undefined
+  const labels = isRecord(series.metric.labels) ? series.metric.labels : {}
+  const dimensions = Object.fromEntries(Object.entries(labels).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+  const resource = isRecord(series.resource) && isRecord(series.resource.labels) ? series.resource.labels : {}
+  const location = typeof resource.location === 'string' && /^[a-z0-9-]{1,100}$/u.test(resource.location) ? resource.location : undefined
+  // The API returns points newest first. Skip malformed points instead of inventing a timestamp.
+  for (const point of series.points) {
+    if (!isRecord(point) || !isRecord(point.value) || !isRecord(point.interval)) continue
+    const raw = point.value.int64Value ?? point.value.doubleValue
+    const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : typeof raw === 'number' ? raw : undefined
+    const endTime = point.interval.endTime
+    if (value === undefined || !Number.isFinite(value) || value < 0 || typeof endTime !== 'string' || !Number.isFinite(Date.parse(endTime))) continue
+    return { metric, dimensions, value, endTime, ...(location ? { location } : {}) }
+  }
+  return undefined
+}
+
+async function fetchUsage(project: string, selectedLocation: string, token: string, signal: AbortSignal, fetcher: typeof fetch): Promise<{ points: VertexQuotaUsagePoint[]; message?: string }> {
   const endTime = new Date()
   const startTime = new Date(endTime.getTime() - 60 * 60_000)
-  const points: VertexQuotaUsagePoint[] = []
-  const problems: string[] = []
-  for (const metric of MONITORED_METRICS) {
+  const byMetric = await Promise.all(MONITORED_METRICS.map(async metric => {
+    const points: VertexQuotaUsagePoint[] = []
     const params = new URLSearchParams({
-      filter: `metric.type="${metric}" AND resource.type="aiplatform.googleapis.com/Location"`,
+      filter: `project = "${project}" AND metric.type="${metric}" AND resource.type="aiplatform.googleapis.com/Location"`,
       'interval.startTime': startTime.toISOString(),
       'interval.endTime': endTime.toISOString(),
+      pageSize: '250',
     })
-    let result: { status: number; body: unknown }
-    try {
-      result = await getJson(`${MONITORING}/projects/${encodeURIComponent(project)}/timeSeries?${params}`, token, signal, fetcher, project)
-    } catch (error) {
-      if (signal.aborted) throw error
-      problems.push('Cloud Monitoring 请求失败。')
-      continue
+    const seen = new Set<string>()
+    for (let page = 0; page < MAX_MONITORING_PAGES; page++) {
+      let result: { status: number; body: unknown }
+      try {
+        result = await getJson(`${MONITORING}/projects/${encodeURIComponent(project)}/timeSeries?${params}`, token, signal, fetcher, project)
+      } catch (error) {
+        if (signal.aborted) throw error
+        return { points, message: 'Cloud Monitoring 请求失败。' }
+      }
+      if (result.status === 404) break
+      if (result.status !== 200) return { points, message: `Cloud Monitoring HTTP ${result.status}` }
+      if (!isRecord(result.body) || (result.body.timeSeries !== undefined && !Array.isArray(result.body.timeSeries))) {
+        return { points, message: 'Cloud Monitoring 返回格式无效。' }
+      }
+      for (const series of Array.isArray(result.body.timeSeries) ? result.body.timeSeries : []) {
+        const reading = latestPoint(series, metric)
+        if (reading) points.push(reading)
+      }
+      const next = result.body.nextPageToken
+      if (typeof next !== 'string' || next === '') break
+      if (seen.has(next) || page === MAX_MONITORING_PAGES - 1) return { points, message: 'Cloud Monitoring 仅显示部分采样。' }
+      seen.add(next)
+      params.set('pageToken', next)
     }
-    if (result.status === 200 && isRecord(result.body) && result.body.timeSeries === undefined) continue
-    if (result.status === 404) continue // 该指标未导出（多数项目如此），不算错误。
-    if (result.status !== 200 || !isRecord(result.body) || !Array.isArray(result.body.timeSeries)) {
-      problems.push(`Monitoring ${metric.split('/').pop()} HTTP ${result.status}`)
-      continue
-    }
-    for (const series of result.body.timeSeries) {
-      if (!isRecord(series) || !isRecord(series.metric) || !Array.isArray(series.points)) continue
-      const labels = series.metric.labels
-      const dimensions = isRecord(labels) ? Object.fromEntries(Object.entries(labels).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {}
-      const point = series.points.find(item => isRecord(item) && isRecord(item.value))
-      if (point === undefined || !isRecord(point.value)) continue
-      const raw = point.value.int64Value ?? point.value.doubleValue
-      const value = typeof raw === 'string' ? Number(raw) : typeof raw === 'number' ? raw : undefined
-      if (value === undefined || !Number.isFinite(value)) continue
-      const interval = isRecord(point.interval) ? point.interval : undefined
-      points.push({ metric, dimensions, value, endTime: typeof interval?.endTime === 'string' ? interval.endTime : endTime.toISOString() })
-      if (points.length >= 64) return { points }
-    }
-  }
-  return { points, ...(problems.length === 0 ? {} : { message: problems.join('；') }) }
+    return { points }
+  }))
+  const all = byMetric.flatMap(result => result.points)
+  all.sort((a, b) => Number(b.location === selectedLocation) - Number(a.location === selectedLocation)
+    || Date.parse(b.endTime) - Date.parse(a.endTime) || (a.location ?? '').localeCompare(b.location ?? '') || a.metric.localeCompare(b.metric))
+  const problems = [...new Set(byMetric.flatMap(result => result.message ? [result.message] : []))]
+  if (all.length > 64 && !problems.includes('Cloud Monitoring 仅显示部分采样。')) problems.push('Cloud Monitoring 仅显示部分采样。')
+  return { points: all.slice(0, 64), ...(problems.length > 0 ? { message: problems.join('；') } : {}) }
 }
 
 /**
  * 读取 Vertex AI 配额（限额）与 Cloud Monitoring 里的配额用量。
  *
- * 限额来自 Service Usage API（v1beta1，v1 对该资源返回 404）；用量来自
- * `serviceruntime.googleapis.com/quota/ratev2/*`，但 Google 只对部分项目/
- * 指标导出，查不到时返回空列表。
+ * 限额来自 Service Usage；Monitoring 展示项目内带区域标记的最新采样，不是窗口合计或剩余额度。
  */
 export async function fetchVertexQuota(options: {
   project: string
@@ -216,7 +239,7 @@ export async function fetchVertexQuota(options: {
   if (denied > 0) problems.push('Service Usage 的部分配额指标无权读取（401/403）。')
   let usage: { points: VertexQuotaUsagePoint[]; message?: string }
   try {
-    usage = await fetchUsage(project, token, signal, fetcher)
+    usage = await fetchUsage(project, location, token, signal, fetcher)
   } catch (error) {
     if (signal.aborted) return { status: 'error', message: '配额读取已取消。' }
     usage = { points: [], message: 'Cloud Monitoring 请求失败。' }

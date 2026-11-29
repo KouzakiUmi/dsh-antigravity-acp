@@ -36,7 +36,7 @@ describe('Model Garden publisher discovery', () => {
     expect(first?.[1]).toMatchObject({ method: 'GET', redirect: 'error', headers: { authorization: 'Bearer fixture-adc-token', 'x-goog-user-project': 'fixture-project' } })
     expect(first?.[1]).not.toHaveProperty('body')
     expect(new URL(String(second?.[0])).searchParams.get('pageToken')).toBe('page+two/?=')
-    expect((await adapter.listModels('vertex-ai')).map(row => row.id)).toEqual(['vertex-ai-gemini-4-neon'])
+    expect((await adapter.listModels('vertex-ai')).map(row => row.id)).toEqual(['gemini-4-neon'])
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 

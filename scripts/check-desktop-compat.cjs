@@ -1,5 +1,5 @@
 // Run with the installed Desktop Electron in Node mode after building the bundle.
-// No Profile is loaded, no subprocess is spawned, and no generation is requested.
+// No Profile or credential is loaded. Google API responses are synthetic; no generation is requested.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { registerHooks } = require('node:module')
@@ -66,17 +66,27 @@ async function main() {
   assert.match(colabPatch, /- id: antigravity-colab\s+name: dsh-google-one\/colab\s+disabled: true\s+inject: \[tools, subprocess\]/)
   assert.equal(colab.name, 'antigravity-colab')
   const scratch = fs.mkdtempDisposableSync(path.join(fs.realpathSync(tmpdir()), 'dsh-agy-compat-'))
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async input => {
+    const url = new URL(String(input))
+    assert.equal(url.hostname, 'generativelanguage.googleapis.com')
+    assert.equal(url.pathname, '/v1beta/models')
+    return Response.json({ models: [{ name: 'models/gemini-4-hydrogen', supportedGenerationMethods: ['generateContent'] }] })
+  }
   // The probe never loads the user's profile.
   process.env.DSH_HOME = path.join(scratch.path, 'profile')
   process.env.AGY_ACP_HOME = path.join(scratch.path, 'install')
+  delete process.env.GOOGLE_APPLICATION_CREDENTIALS
+  process.env.CLOUDSDK_CONFIG = path.join(scratch.path, 'gcloud')
   // Prevent any library fallback from discovering the user's credentials.
   process.env.USERPROFILE = process.env.HOME = path.join(scratch.path, 'home')
   const ctx = new Context()
   const typertFiber = ctx.plugin(Typert)
   const llmFiber = ctx.plugin(Llm)
   ctx.provide('subprocess', { spawn() { assert.fail('Unexpected subprocess') } })
+  ctx.provide('credentials', { resolve: async () => ({ value: 'fixture-key-never-sent' }) })
   // Start with both API routes disabled; update through the same event as the Loader.
-  const config = { vertexProject: 'fixture-project', vertexLocation: 'global', vertexModels: ['gemini-4-hydrogen'] }
+  const config = { vertexProject: 'fixture-project', vertexLocation: 'global', vertexModels: ['gemini-4-hydrogen'], proxyBypass: '*' }
   let hostFiber, studioFiber, vertexFiber
   try {
     await Promise.all([typertFiber.inertia, llmFiber.inertia])
@@ -99,6 +109,17 @@ async function main() {
     config.aistudioEnabled = true
     ctx.emit('loader/volatile-update', [['vertexEnabled'], ['aistudioEnabled']])
     assert.deepEqual(new Set(providers()), new Set(['aistudio', 'vertex-ai']))
+
+    for (const provider of ['aistudio', 'vertex-ai']) {
+      const rows = await ctx.llm.listModels(provider)
+      assert.deepEqual(rows.map(row => [row.provider, row.id, row.name]), [[provider, 'gemini-4-hydrogen', '4 Hydrogen']])
+      const oldId = `${provider}-gemini-4-hydrogen`
+      for (const id of ['gemini-4-hydrogen', oldId]) {
+        const resolved = await ctx.llm.resolveModelInfo(provider, id)
+        assert.deepEqual([resolved.provider, resolved.id, resolved.name], [provider, id, '4 Hydrogen'])
+      }
+      assert(!rows.some(row => row.id === oldId), 'Legacy aliases must not be advertised')
+    }
 
     const cause = new Error('fixture cause')
     const failure = llmError('fixture diagnostic', 'AGY_LINK_CLOSED', { status: 503, providerRetryAfterMs: 50, cause })
@@ -131,6 +152,7 @@ async function main() {
       await llmFiber.dispose()
       await typertFiber.dispose()
     } finally {
+      globalThis.fetch = originalFetch
       scratch.remove()
     }
   }

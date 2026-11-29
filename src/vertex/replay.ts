@@ -1,7 +1,7 @@
 import type { ReplayEnvelope, RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { GeminiReplayBlock, GeminiReplayBlockKind } from '../adapter/gemini-payload.js'
 import { safeGeminiSignature, safeGeminiWireCallId } from '../adapter/gemini-payload.js'
-import { VERTEX_PROVIDER_ID } from './endpoints.js'
+import { VERTEX_PROVIDER_ID, vertexWireCatalogId } from './endpoints.js'
 import type { VertexTarget } from './endpoints.js'
 
 const VERSION = 1
@@ -18,10 +18,10 @@ export function vertexReplayBlocks(message: RequestMessage, kinds: readonly Gemi
   if (message.role !== 'assistant') return undefined
   const source = record(message.source)
   // Both host model provenance and the Vertex envelope must agree.
-  if (source?.kind !== 'model' || source.provider !== VERTEX_PROVIDER_ID || source.model !== target.model) return undefined
+  if (source?.kind !== 'model' || source.provider !== VERTEX_PROVIDER_ID || !sameModel(source.model, target.model)) return undefined
   const replay = record(source.replayState)
   const response = record(replay?.response)
-  if (response?.version !== VERSION || response.provider !== VERTEX_PROVIDER_ID || response.model !== target.model
+  if (response?.version !== VERSION || response.provider !== VERTEX_PROVIDER_ID || !sameModel(response.model, target.model)
       || response.wireModel !== target.wireModel || response.project !== target.project || response.location !== target.location) return undefined
   if (!Array.isArray(replay?.blocks) || replay.blocks.length !== kinds.length || kinds.length > MAX_BLOCKS) return undefined
   const blocks: GeminiReplayBlock[] = []
@@ -31,6 +31,10 @@ export function vertexReplayBlocks(message: RequestMessage, kinds: readonly Gemi
     blocks.push(signedBlock(kind, block.signature, block.wireCallId))
   }
   return blocks
+}
+
+function sameModel(value: unknown, model: string): boolean {
+  return typeof value === 'string' && vertexWireCatalogId(value) === vertexWireCatalogId(model)
 }
 
 function signedBlock(kind: GeminiReplayBlockKind, raw: unknown, rawCallId: unknown): GeminiReplayBlock {

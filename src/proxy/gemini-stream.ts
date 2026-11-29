@@ -116,7 +116,10 @@ export function createGeminiBlockAssembler(labels: GeminiStreamLabels): GeminiBl
 
   function sameBlock(state: BlockState, part: ProxyProviderPart): boolean {
     if (state.kind !== part.kind) return false
-    if (part.kind !== 'tool-call') return true
+    if (part.kind !== 'tool-call') {
+      // Google signatures belong to their individual parts, not to concatenated text.
+      return state.signature === undefined && part.signature === undefined
+    }
     if (part.id !== undefined) return part.id === String(state.id)
     // Gemini 的并行调用可省略 id，每个完整参数对象都对应独立的调用。
     return state.argumentsComplete !== true

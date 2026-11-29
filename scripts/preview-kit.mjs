@@ -20,7 +20,7 @@ const modelRow = (name, id, enabled) => `<div style="display:flex;justify-conten
 
 const settings = `<div style="padding:6px 2px 24px;display:flex;flex-direction:column;gap:14px;max-width:760px;margin:0 auto;line-height:1.5">
 <header style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-  <h2 style="margin:0;font-size:20px;font-weight:700">Antigravity</h2>
+  <h2 style="margin:0;font-size:20px;font-weight:700">Google One</h2>
   <span style="font-size:12px;opacity:.68">● 已就绪</span>
 </header>
 <div style="display:flex;gap:6px;font-size:13px;border-bottom:1px solid #8883;padding-bottom:6px">
@@ -39,10 +39,10 @@ const vertexSettings = settings.replace('● 已就绪', '● 已就绪')
   <span style="padding:4px 10px;border-radius:8px;background:#8881">Vertex AI</span><span style="padding:4px 10px">高级</span>
 </div>`)
   .replace(/<section[\s\S]*?<\/section>/, section('Vertex AI',
-    field('Google Cloud 项目', 'vertex-516117')
+    field('Google Cloud 项目', 'fixture-project')
     + field('Vertex AI 区域', 'global')
-    + field('服务账号密钥文件路径', '/root/vertex-sa-key.json', '留空走 ADC 查找链（GOOGLE_APPLICATION_CREDENTIALS → gcloud 默认 ADC → gcloud CLI）。')
-    + section('Gemini 发布商模型 ID', modelRow('Gemini 4 Hydrogen', 'gemini-4-hydrogen', true) + modelRow('Gemini 2.5 Flash', 'gemini-2.5-flash', false))))
+    + field('服务账号密钥文件路径', '%APPDATA%/gcloud/vertex-runner.json', '填本机绝对路径；留空使用 GOOGLE_APPLICATION_CREDENTIALS。')
+    + section('Gemini 发布商模型 ID', modelRow('4 Hydrogen', 'gemini-4-hydrogen', true) + modelRow('2.5 Flash', 'gemini-2.5-flash', false))))
 
 const aistudioSettings = settings.replace(/<div style="display:flex;gap:6px[\s\S]*?<\/div>/, `<div style="display:flex;gap:6px;font-size:13px;border-bottom:1px solid #8883;padding-bottom:6px">
   <span style="padding:4px 10px">连接</span><span style="padding:4px 10px">模型</span>
@@ -51,7 +51,7 @@ const aistudioSettings = settings.replace(/<div style="display:flex;gap:6px[\s\S
 </div>`)
   .replace(/<section[\s\S]*?<\/section>/, section('AI Studio',
     field('API key 引用名', 'AISTUDIO_API_KEY', '环境变量名；真实值经宿主凭据接缝解析，不存入设置。')
-    + section('Gemini 发布商模型 ID', modelRow('Gemini 3 Pro', 'aistudio-gemini-3-pro', true))))
+    + section('Gemini 发布商模型 ID', modelRow('4 Neon', 'gemini-4-neon', true))))
 
 export { settings, vertexSettings, aistudioSettings }
 export const models = []

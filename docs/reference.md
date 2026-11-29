@@ -75,14 +75,14 @@ dsh plugin --profile web add ./dsh-google-one-0.1.0.tgz
 Vertex AI 页底部提供三块信息，数据全部由本插件进程获取：
 
 - **本地用量**：按模型累计每次响应 `usageMetadata` 里的输入 / 输出 / 思考 token 与请求数，按太平洋日滚动（与 Google 计费日一致），每 30 秒自动刷新；Host 重启后归零。429 会记录配额指标、限额 ID 与限额值（如上游提供），以及建议等待时间。
-- **配额限额**：通过 Service Usage API（`consumerQuotaMetrics`）读取 `aiplatform.googleapis.com` 的每模型 RPM / TPM / 每日 token 限额，并尝试用 Cloud Monitoring 读取最近 1 小时用量。Google 仅对部分项目导出配额用量，为空时以控制台「配额与系统限制」为准。
-- **费用估算**：把本地累计 token 乘以 Billing Catalog 中 Vertex AI 的标准在线文本单价（服务 ID `C7E2-9256-1C43`）。估算值**不是账单**：不含批量 / 缓存 / Priority / Flex / 长上下文等价目，也不含合同折扣与汇率差异。价格目录首次获取需下载约一万条 SKU（可能耗时数分钟），之后在本机缓存 24 小时（`~/.cache/dsh-google-one/vertex-pricing.json`）。
+- **配额限额**：通过 Service Usage API（`consumerQuotaMetrics`）读取 `aiplatform.googleapis.com` 的每模型 RPM / TPM / 每日 token 限额，并读取该项目最近 1 小时内各时间序列的最新 Cloud Monitoring 采样。每条采样单独标注区域及时间，不是小时总量、剩余额度或跨项目合计。Google 未导出时以控制台为准。刷新失败时保留同一配置的上次成功结果。
+- **费用估算**：把本地累计 token 乘以 Billing Catalog 中 Vertex AI 的标准在线文本单价（服务 ID `C7E2-9256-1C43`）。缺少单价或上游 token 统计的模型不按零计入，合计不全时明确标为部分估算。估算值**不是账单**：不含批量 / 缓存 / Priority / Flex / 长上下文等价目，也不含合同折扣与汇率差异。价格目录首次获取需下载约一万条 SKU（可能耗时数分钟），之后在本机缓存 24 小时（`~/.cache/dsh-google-one/vertex-pricing.json`）。
 
 AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的同样是本 Host 进程的请求数与上游报告的输入 token，并在 429 时展示上游返回的配额详情。两边的统计都只覆盖本插件发出的请求，不是项目总量。
 
 ## 模型目录与请求项
 
-设置页的模型列表把启用项放在前面。「旧版」表示默认隐藏的历史聊天型号，仍可手动启用；有独立即将下线日期的型号显示「即将下线」。AI Studio 与 Vertex AI 默认只开启 Gemini 4 文本对话模型。专用的图像生成、语音、视频、音乐和向量嵌入模型不会出现在聊天选择器。
+设置页的模型列表把启用项放在前面。「旧版」表示默认隐藏的历史聊天型号，仍可手动启用；有独立即将下线日期的型号显示「即将下线」。AI Studio 与 Vertex AI 默认只开启 Gemini 4 文本对话模型。两条路由可共享相同的原始 Google 模型 ID，靠 provider 区分；旧的带前缀 ID 仍可续用原会话，配置键也无需迁移。专用的图像生成、语音、视频、音乐和向量嵌入模型不会出现在聊天选择器。
 
 - AI Studio 目录实时发现（`GET /v1beta/models`，过滤 `supportedGenerationMethods` 含 `generateContent` 的文本模型并排除非聊天模态），容量取 `inputTokenLimit` / `outputTokenLimit`，不做 curated allowlist；目录键带 `aistudio-` 前缀。
 - Vertex AI 目录来自 Model Garden 发布商目录（按所选位置裁剪候选），目录键带 `vertex-ai-` 前缀；手填条目始终保留。
@@ -123,6 +123,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 
 | 限制 | 现状 | 绕过 / 处理 |
 |---|---|---|
+| AI Studio `INVALID_REPLAY_STATE` | 当前工具历史缺少 Google 思考签名，重试原请求无法补回。 | 重新发起一轮或新会话；插件不伪造入站签名。 |
 | 没有逐次计费 token | 上游只返回 `usageMetadata`，宿主拿不到本次会话的累计费用。 | 不估算、不伪造计费数字；用量以 Google Cloud 侧账单为准。 |
 | 模型可用性随 key / 项目而异 | 目录会列出对当前 key 或项目不可生成的模型（如 `gemini-2.5-flash` 对新用户停用，生成返回 404 并推荐可用型号）。 | 选择这类模型时 adapter 报可读的 404 上游原话；插件不做逐模型探测过滤，改选目录中可用的模型即可。 |
 | 思考档位按型号不同 | AI Studio 与 Vertex 的可用档位不同（`xhigh` 只在 AI Studio 的 Hydrogen / Neon 上），Vertex REST v1 使用 `low / medium / high`。 | 档位选项随实际映射型号收敛；不支持的档位报 `UNSUPPORTED_REASONING_EFFORT`，不静默降级。 |

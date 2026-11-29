@@ -35,7 +35,7 @@ import { buildAistudioPayload } from './payload.js'
 import { aistudioModelInfos, parseAistudioModels, resolveAistudioModelInfo, resolveAistudioSelection, selectAistudioModel } from './discovery.js'
 import type { AistudioCatalog, AistudioCatalogRow, AistudioModel, AistudioModelControls, AistudioSelection } from './discovery.js'
 import { createAistudioReplayState } from './replay.js'
-import { AISTUDIO_PROVIDER_ID, aistudioDefaultEnabled, aistudioModelsUrl, aistudioStreamUrl } from './endpoints.js'
+import { AISTUDIO_PROVIDER_ID, aistudioDefaultEnabled, aistudioModelsUrl, aistudioStreamUrl, aistudioWireModel } from './endpoints.js'
 import { inspectAistudioEvent, readAistudioError, redactAistudioError } from './response-observation.js'
 import { AistudioUsageStore } from './usage.js'
 import type { AistudioUsageResult } from './usage.js'
@@ -86,7 +86,7 @@ export class AistudioAdapter extends LlmAdapter {
 
   override providerInfo(provider: string): LlmProviderInfo {
     if (provider !== AISTUDIO_PROVIDER_ID) throw new LlmError('未知的 AI Studio 路由', 'NO_ADAPTER')
-    return { id: AISTUDIO_PROVIDER_ID, name: 'Google AI Studio' }
+    return { id: AISTUDIO_PROVIDER_ID, name: 'AI Studio' }
   }
 
   override providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
@@ -147,6 +147,7 @@ export class AistudioAdapter extends LlmAdapter {
     const catalog = await this.readCatalog(signal, false)
     this.checkCatalogScope(catalog, signal)
     return aistudioModelInfos(catalog, settings).filter(model => modelVisible(settings, model.id, aistudioDefaultEnabled))
+      .map(model => ({ ...model, id: aistudioWireModel(model.id) }))
   }
 
   async discoverModels(force = false, signal?: AbortSignal): Promise<readonly AistudioCatalogRow[]> {
@@ -426,6 +427,9 @@ async function readBoundedJson(response: Response, signal: AbortSignal): Promise
 }
 
 function aistudioStatusError(status: number, detail: string): LlmError {
+  if (status === 400 && /missing.{0,40}thought[_ ]signature/iu.test(detail)) {
+    return llmError('AI Studio 工具历史缺少 Google 思考签名。重试同一请求无效，请发起新一轮或新会话。', 'INVALID_REPLAY_STATE', { status })
+  }
   if (status === 400 && /context window|token limit|too many tokens|prompt is too long/iu.test(detail)) {
     return llmError('上下文超出 AI Studio 模型容量', CONTEXT_WINDOW_EXCEEDED_CODE, { status })
   }

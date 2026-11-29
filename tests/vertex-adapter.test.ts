@@ -198,6 +198,9 @@ describe('Vertex AI standard Gemini stream', () => {
       compat: { protocol: 'google-generate-content', inputModalities: ['text'], reasoningEfforts: ['low', 'medium', 'high'],
         upstreamReasoningEffort: 'high', temperature: false, maxStopSequences: 5, protocolMaxOutputTokens: 65_536 } })
     expect(row).not.toHaveProperty('controls')
+    expect(row).toMatchObject({ id: 'gemini-4-hydrogen', name: '4 Hydrogen' })
+    expect(adapter.providerInfo(provider).name).toBe('Vertex AI')
+    await expect(adapter.resolveModel(provider, 'gemini-4-hydrogen')).resolves.toMatchObject({ id: 'gemini-4-hydrogen', name: '4 Hydrogen' })
     const prepared = await adapter.prepareCall(provider, model)
     expect(prepared.model).toMatchObject({ context: { contextWindow: 1_048_576 }, defaultMaxTokens: 65_536,
       reasoning: { defaultEffort: 'high' } })

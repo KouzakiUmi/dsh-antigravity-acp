@@ -2,7 +2,7 @@ import type { LlmModelInfo, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import type { ModelOverride } from '../settings.js'
 import { resolveGeminiControls } from '../adapter/gemini-model-controls.js'
 import { modelSettingFor, normalizeModelSettings } from '../adapter/model-settings.js'
-import { catalogDisplayName, defaultChatModelEnabled } from '../adapter/model-catalog-policy.js'
+import { compactGoogleModelName, defaultChatModelEnabled } from '../adapter/model-catalog-policy.js'
 import type { ModelCapacity } from '../adapter/model-settings.js'
 import { isVertexPublisherModel, VERTEX_MODEL_PREFIX, VERTEX_PROVIDER_ID } from './endpoints.js'
 import { locationServesModel } from './location-models.js'
@@ -30,7 +30,7 @@ export function listConfiguredVertexModels(models: readonly string[], overrides?
     if (!isVertexPublisherModel(upstreamId)) continue
     const resolved = resolveGeminiControls(upstreamId, setting, undefined, 'vertex-v1')
     entries.set(publisherId, {
-      provider: VERTEX_PROVIDER_ID, id, name: setting.name ?? catalogDisplayName(publisherId), upstreamId,
+      provider: VERTEX_PROVIDER_ID, id, name: setting.name ?? compactGoogleModelName(publisherId), upstreamId,
       inputModalities: ['text'], enabled: setting.enabled, compat: resolved.compat, controls: resolved.controls,
       ...(resolved.compat.upstreamContextWindow === undefined ? {} : {
         contextWindow: resolved.compat.upstreamContextWindow,

@@ -16,7 +16,7 @@ describe('AI Studio 模型发现', () => {
     expect(page.models[0]!).toMatchObject({
       wireModel: 'gemini-2.5-flash',
       catalogId: 'aistudio-gemini-2.5-flash',
-      name: 'Gemini 2.5 Flash',
+      name: '2.5 Flash',
       contextWindow: 1048576,
       maxOutputTokens: 65536,
     })
@@ -38,7 +38,7 @@ describe('AI Studio 模型发现', () => {
 
   it('缺 displayName 时格式化线模型名，缺容量省略字段', () => {
     const page = parseAistudioModels({ models: [{ name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] }] })
-    expect(page.models[0]!).toMatchObject({ wireModel: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash' })
+    expect(page.models[0]!).toMatchObject({ wireModel: 'gemini-2.0-flash', name: '2.0 Flash' })
     expect(page.models[0]!.contextWindow).toBeUndefined()
     expect(page.models[0]!.maxOutputTokens).toBeUndefined()
   })

@@ -4,7 +4,7 @@
  * 供 aistudio 与 vertex 两条标准 Gemini 路由共享；与任何线身份、会话存储、
  * 请求构造无关。
  */
-const MAX_SIGNATURE_LENGTH = 16 * 1024
+import { safeGeminiSignature } from '../adapter/gemini-signature.js'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 import { llmError } from '../runtime/llm-error.js'
 
@@ -184,7 +184,7 @@ function findFinish(value: Record<string, unknown>): string | undefined {
 
 function signatureOf(value: Record<string, unknown>): string | undefined {
   const signature = value.thoughtSignature ?? value.thought_signature ?? value.signature
-  return typeof signature === 'string' && signature.length > 0 && signature.length <= MAX_SIGNATURE_LENGTH && !containsControl(signature) ? signature : undefined
+  return safeGeminiSignature(signature)
 }
 
 function stringValue(value: unknown): string | undefined {

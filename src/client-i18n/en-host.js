@@ -1,5 +1,11 @@
 /** Host 回传的固定状态文本：命中则翻译，动态拼接的文本原样显示。 */
 const EN_HOST = {
+  'Cloud Monitoring 仅显示部分采样。': 'Cloud Monitoring returned more samples than this panel can display.',
+  '价格目录读取超时，请重试。': 'The pricing catalog request timed out. Try again.',
+  '价格目录返回了重复分页。': 'The pricing catalog returned a duplicate page token.',
+  '价格目录超过读取上限。': 'The pricing catalog exceeded the read limit.',
+  '请先配置 Vertex AI 项目再读取价格。': 'Configure a Vertex AI project before loading pricing.',
+  '无法读取价格目录，请检查凭据和网络。': 'Could not load pricing. Check credentials and network connectivity.',
   '设置服务已卸载': 'The settings service has been unloaded',
   '连接已取消': 'Connection cancelled',
   '账户控制服务未就绪': 'The account control service is not ready',

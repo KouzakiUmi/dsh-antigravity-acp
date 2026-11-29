@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import { VertexUsageStore } from '../src/vertex/usage.js'
-import { estimateVertexCost, parseVertexSkus, pricingForModel } from '../src/vertex/pricing.js'
+import { estimateVertexCost, parseVertexSkus, pricingForModel, VertexPricingService } from '../src/vertex/pricing.js'
 import type { VertexPricingSnapshot } from '../src/vertex/pricing.js'
 
 const sku = (description: string, nanos: number) => ({
@@ -58,5 +60,30 @@ describe('Vertex pricing catalog parsing', () => {
     expect(estimate.missing).toEqual([])
     expect(estimate.models[0]?.cost).toBeCloseTo(1.5 + 0.5 * 7.5 + 0.1 * 7.5, 6)
     expect(estimate.total).toBeCloseTo(1.5 + 0.6 * 7.5, 6)
+  })
+
+  it('does not charge missing rates or unreported tokens as zero', () => {
+    const store = new VertexUsageStore(() => 0)
+    const snapshot: VertexPricingSnapshot = {
+      status: 'ok', fetchedAt: new Date().toISOString(), currency: 'USD', source: 'catalog',
+      models: {
+        'gemini-4-hydrogen|global': { inputPerMillion: 1, outputPerMillion: 0 },
+        'gemini-4-neon|global': { inputPerMillion: 2, outputPerMillion: 3 },
+      },
+    }
+    store.reportUsage(store.start('gemini-4-hydrogen'), 'gemini-4-hydrogen', { inputTokens: 1, outputTokens: 1, reasoningTokens: 0, totalTokens: 2 })
+    store.start('gemini-4-neon')
+    expect(estimateVertexCost(snapshot, store.snapshot(), 'global')).toMatchObject({
+      models: [], missing: ['gemini-4-hydrogen', 'gemini-4-neon'],
+    })
+  })
+
+  it('bounds repeated pricing pagination and deduplicates concurrent loads', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({ skus: [], nextPageToken: 'same' }))
+    const service = new VertexPricingService({ token: async () => 'fixture-token', fetch, project: () => 'fixture-project', now: () => 0,
+      cacheFile: join(tmpdir(), '__dsh-google-one-test-missing-pricing__.json') })
+    const results = await Promise.all([service.load(true), service.load(true)])
+    expect(results).toEqual(Array(2).fill({ status: 'error', message: '价格目录返回了重复分页。' }))
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

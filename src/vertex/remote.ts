@@ -114,7 +114,9 @@ function parseQuotaResult(value: unknown): VertexQuotaResult {
   }
   for (const point of value.usage) {
     if (!isRecord(point) || typeof point.metric !== 'string' || typeof point.value !== 'number' || !Number.isFinite(point.value)
-      || typeof point.endTime !== 'string' || !isRecord(point.dimensions)) throw invalid()
+      || typeof point.endTime !== 'string' || !Number.isFinite(Date.parse(point.endTime)) || !isRecord(point.dimensions)
+      || !Object.values(point.dimensions).every(dim => typeof dim === 'string')
+      || (point.location !== undefined && (typeof point.location !== 'string' || !/^[a-z0-9-]{1,100}$/u.test(point.location)))) throw invalid()
   }
   if (value.monitoringMessage !== undefined && typeof value.monitoringMessage !== 'string') throw invalid()
   return value as VertexQuotaResult

@@ -36,7 +36,7 @@ function mount(ctx: Context): void {
     serviceAccountKey: settings.serviceAccountKey?.(),
   }, { fetch })
   const usageStore = new VertexUsageStore()
-  const pricing = new VertexPricingService({ token, fetch, project: () => settings.project()?.trim() ?? '' })
+  const pricing = new VertexPricingService({ token, fetch, project: () => resolveVertexScope(settings.project(), settings.location()).project })
   const usageIdentity = () => JSON.stringify([
     settings.project()?.trim() ?? '',
     settings.location()?.trim() ?? '',

@@ -9,11 +9,10 @@
  * 纯 Gemini 家族，无代理线的 Claude/GPT 家族分支。
  */
 import type { Message, ReplayEnvelope } from '@deepseek-ai/dsh-llm'
-import { safeGeminiWireCallId } from '../adapter/gemini-payload.js'
-import { AISTUDIO_PROVIDER_ID } from './endpoints.js'
+import { safeGeminiSignature, safeGeminiWireCallId } from '../adapter/gemini-payload.js'
+import { AISTUDIO_PROVIDER_ID, aistudioWireModel } from './endpoints.js'
 
 export const AISTUDIO_REPLAY_VERSION = 1 as const
-export const AISTUDIO_MAX_SIGNATURE_LENGTH = 16 * 1024
 const MAX_BLOCKS = 128
 
 export type AistudioReplayBlockKind = 'text' | 'reasoning' | 'tool-call'
@@ -42,7 +41,7 @@ export function createAistudioReplayState(
   wireModel?: string,
 ): AistudioReplayState {
   const boundedBlocks = blocks.slice(0, MAX_BLOCKS).map((block) => {
-    const signature = safeSignature(block.signature)
+    const signature = safeGeminiSignature(block.signature)
     return replayBlock(block.kind, signature, block.wireCallId)
   })
   const boundedFinish = safeFinish(finish)
@@ -58,6 +57,10 @@ export function createAistudioReplayState(
   }
 }
 
+function sameModel(value: unknown, model: string): boolean {
+  return typeof value === 'string' && aistudioWireModel(value) === aistudioWireModel(model)
+}
+
 /** 校验历史消息上的 replay 元数据；不兼容返回 undefined（按无签名重放）。 */
 export function compatibleAistudioReplayState(
   message: Message,
@@ -67,7 +70,7 @@ export function compatibleAistudioReplayState(
 ): AistudioReplayState | undefined {
   if (message.role !== 'assistant') return undefined
   const provenance = isRecord(message.source) ? (message.source as Record<string, unknown>) : undefined
-  if (provenance !== undefined && provenance.kind === 'model' && (provenance.provider !== AISTUDIO_PROVIDER_ID || provenance.model !== model)) return undefined
+  if (provenance !== undefined && provenance.kind === 'model' && (provenance.provider !== AISTUDIO_PROVIDER_ID || !sameModel(provenance.model, model))) return undefined
   const value = isRecord(provenance?.replayState)
     ? provenance.replayState
     : isRecord((message as unknown as Record<string, unknown>).replayState)
@@ -76,7 +79,7 @@ export function compatibleAistudioReplayState(
   if (!isRecord(value) || !isRecord(value.response) || !Array.isArray(value.blocks)) return undefined
   if (value.response.version !== AISTUDIO_REPLAY_VERSION
     || value.response.provider !== AISTUDIO_PROVIDER_ID
-    || value.response.model !== model
+    || !sameModel(value.response.model, model)
     || (wireModel !== undefined && value.response.wireModel !== undefined && value.response.wireModel !== wireModel)
     || value.blocks.length > MAX_BLOCKS) return undefined
   const blocks: AistudioReplayBlock[] = []
@@ -84,9 +87,7 @@ export function compatibleAistudioReplayState(
     if (!isRecord(item) || typeof item.kind !== 'string') continue
     const kind = item.kind as AistudioReplayBlockKind
     if (kind !== 'text' && kind !== 'reasoning' && kind !== 'tool-call') continue
-    const signature = typeof item.signature === 'string' && item.signature.length > 0 && item.signature.length <= AISTUDIO_MAX_SIGNATURE_LENGTH && !hasControl(item.signature)
-      ? item.signature
-      : undefined
+    const signature = safeGeminiSignature(item.signature)
     blocks.push(replayBlock(kind, signature, item.wireCallId))
   }
   if (blockKinds !== undefined && (blocks.length !== blockKinds.length || blocks.some((block, index) => block.kind !== blockKinds[index]))) return undefined
@@ -109,11 +110,6 @@ export function compatibleAistudioReplayState(
 function replayBlock(kind: AistudioReplayBlockKind, signature: string | undefined, rawId: unknown): AistudioReplayBlock {
   const wireCallId = kind === 'tool-call' ? safeGeminiWireCallId(rawId) : undefined
   return { kind, ...(signature === undefined ? {} : { signature }), ...(wireCallId === undefined ? {} : { wireCallId }) }
-}
-
-function safeSignature(value: string | undefined): string | undefined {
-  if (value === undefined || value.length === 0 || value.length > AISTUDIO_MAX_SIGNATURE_LENGTH || hasControl(value)) return undefined
-  return value
 }
 
 function safeFinish(value: string | undefined): string | undefined {

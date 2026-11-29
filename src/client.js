@@ -391,6 +391,7 @@ window.__ModuleLoader__.load({
       const labelStyle = { fontSize: 'var(--agy-text-caption)', color: 'var(--agy-text-secondary)' }
       const inputStyle = { ...ACTION, width: '100%', minWidth: 0, minHeight: '32px', boxSizing: 'border-box', background: 'transparent', cursor: disabled ? 'not-allowed' : 'text' }
       const displayName = override.name?.trim() || row.name
+      const publicId = row.id.replace(/^(?:aistudio-|vertex-ai-)/u, '')
       const toggleId = inputId + '-enabled'
       return h('div', { role: 'listitem', className: 'agy-model-row', 'data-enabled': enabled },
         h('div', { style: { display: 'grid', gridTemplateColumns: showEffort ? 'minmax(0, 1fr) auto auto' : 'minmax(0, 1fr) auto', alignItems: 'center', gap: '10px' } },
@@ -398,7 +399,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'agy-model-title', title: displayName },
               h('span', { className: 'agy-model-name' }, displayName),
                retiring ? h(RetirementBadge, { retiring }) : row.legacy ? h('span', { className: 'agy-model-legacy' }, t('旧版')) : null),
-            h('div', { className: 'agy-model-id', title: row.id }, row.id)),
+            h('div', { className: 'agy-model-id', title: publicId }, publicId)),
           showEffort ? h('label', { htmlFor: inputId + '-effort', style: { display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px' } },
             h('span', { style: { opacity: .62 } }, t('思考')),
             h('select', { id: inputId + '-effort', name: 'model-effort-' + row.id, disabled, value: EFFORT_IDS.has(override.effort) ? override.effort : '',
@@ -414,7 +415,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'grid', gap: '10px', marginTop: '8px', paddingLeft: '12px', borderLeft: '2px solid color-mix(in srgb, #3b82f6 55%, transparent)' } },
             h('div', { style: { display: 'grid', gap: '3px' } },
               h('span', { style: labelStyle }, t('模型 ID')),
-               h('code', { style: { ...labelStyle, overflowWrap: 'anywhere' } }, row.id),
+               h('code', { style: { ...labelStyle, overflowWrap: 'anywhere' } }, publicId),
               row.inCatalog ? h('span', { style: labelStyle }, Number.isSafeInteger(row.contextWindow)
                 ? (row.contextWindowSource === 'audited'
                   ? t('上下文窗口 {tokens} tokens（审计参考，实测后更新）', { tokens: row.contextWindow.toLocaleString() })
@@ -459,7 +460,7 @@ window.__ModuleLoader__.load({
         return h('p', { role: 'status', style: { margin: 0, fontSize: '12px', lineHeight: 1.5, opacity: .6 } }, t(emptyHint || '暂无模型。请先连接当前账户，再刷新目录。'))
       }
       const ordered = rows.map((row) => ({ ...row, originalName: row.name,
-        name: catalogDisplayName(row.id, row.name), legacy: isLegacyModel(row.id), enabled: effectiveEnabled(overrides, row.id) }))
+        name: /^(?:aistudio-|vertex-ai-)/u.test(row.id) ? compactGoogleModelName(row.id, row.name) : catalogDisplayName(row.id, row.name), legacy: isLegacyModel(row.id), enabled: effectiveEnabled(overrides, row.id) }))
         .sort((a, b) => Number(b.enabled) - Number(a.enabled))
       const hidden = ordered.filter((row) => !row.enabled).length
       const keyword = query.trim().toLowerCase()
@@ -526,6 +527,14 @@ window.__ModuleLoader__.load({
         message ? h('p', { role: 'status', style: { margin: 0, fontSize: '11.5px', lineHeight: 1.5, overflowWrap: 'anywhere' } }, t(message)) : null)
     }
 
+    function withReadDeadline(read, timeoutMs) {
+      let timer
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('读取超时，请重试。')), timeoutMs)
+      })
+      return Promise.race([Promise.resolve().then(read), deadline]).finally(() => clearTimeout(timer))
+    }
+
     function AistudioUsagePanel({ control, credentialChanging }) {
       const [snapshot, setSnapshot] = React.useState(undefined)
       const [busy, setBusy] = React.useState(false)
@@ -536,10 +545,10 @@ window.__ModuleLoader__.load({
         pending.current = true
         setBusy(true)
         try {
-          const next = parseAistudioUsageResult(unwrap(await control('usage')))
-          if (active.current) setSnapshot(next)
+          const next = parseAistudioUsageResult(unwrap(await withReadDeadline(() => control('usage'), 15_000)))
+          if (active.current) setSnapshot(previous => next.status === 'error' && previous?.status === 'ok' ? { ...previous, refreshFailed: true } : next)
         } catch {
-          if (active.current) setSnapshot({ status: 'error' })
+          if (active.current) setSnapshot(previous => previous?.status === 'ok' ? { ...previous, refreshFailed: true } : { status: 'error' })
         } finally {
           pending.current = false
           if (active.current) setBusy(false)
@@ -559,9 +568,10 @@ window.__ModuleLoader__.load({
        return h('section', { className: 'agy-usage-type', 'aria-label': t('本地用量与限流') },
         h(SectionHeading, { title: t('本地用量与限流'), action:
            h('button', { type: 'button', style: { ...ACTION, fontSize: 'inherit' }, 'aria-label': t('刷新 AI Studio 本地用量'), 'aria-busy': busy || undefined,
-            disabled: busy || !control || credentialChanging, onClick: refresh }, t('刷新')) }),
+            disabled: busy || !control || credentialChanging, onClick: refresh }, t(busy ? '刷新中…' : '刷新')) }),
         h('div', { style: { ...PANEL, display: 'grid', gap: '8px' } },
           h('p', { style: { margin: 0 } }, t('统计当前 API key 由此 DSH Host 发出的生成尝试；Host 重启后归零。')),
+          snapshot?.refreshFailed && status === 'ok' ? h('p', { role: 'status', style: { margin: 0 } }, t('刷新失败，仍显示上次成功的数据。')) : null,
           status === 'ok' ? h(AistudioUsageDetails, { snapshot }) : h('p', { role: 'status', style: { margin: 0 } }, t(hint)),
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px' } },
             h('a', { href: 'https://aistudio.google.com/rate-limit', target: '_blank', rel: 'noopener noreferrer' }, t('官方项目限流')),
@@ -624,7 +634,7 @@ window.__ModuleLoader__.load({
         pending.current = true
         setState({ busy: true, text: msg('正在拉取 Vertex AI 模型…') })
         try {
-          const value = parseVertexModelsResult(unwrap(await readModels(JSON.parse(scope))))
+          const value = parseVertexModelsResult(unwrap(await withReadDeadline(() => readModels(JSON.parse(scope)), 65_000)))
           if (!active.current) return
           if (value.status === 'error') {
             setState({ busy: false, text: value.message })
@@ -656,9 +666,8 @@ window.__ModuleLoader__.load({
       return '$' + value.toFixed(2)
     }
     function formatVertexQuotaDimensions(dimensions) {
-      const base = dimensions?.base_model ?? dimensions?.base_model_id_and_resolution
-      if (base !== undefined) return base
-      return Object.entries(dimensions ?? {}).map(([key, value]) => `${key}=${String(value)}`).join(', ')
+      const { base_model, base_model_id_and_resolution, ...others } = dimensions ?? {}
+      return [base_model ?? base_model_id_and_resolution, ...Object.entries(others).map(([key, value]) => `${key}=${String(value)}`)].filter(Boolean).join(' · ')
     }
 
     function VertexUsagePanel({ active, readUsage, readQuotas, readPricing, scopeJson, models }) {
@@ -682,10 +691,10 @@ window.__ModuleLoader__.load({
         usagePending.current = true
         setUsageBusy(true)
         try {
-          const next = await readUsage()
-          if (activeRef.current) setUsage(next)
+          const next = await withReadDeadline(readUsage, 15_000)
+          if (activeRef.current) setUsage(previous => next?.status === 'error' && previous?.status === 'ok' ? { ...previous, refreshFailed: true } : next)
         } catch {
-          if (activeRef.current) setUsage({ status: 'error' })
+          if (activeRef.current) setUsage(previous => previous?.status === 'ok' ? { ...previous, refreshFailed: true } : { status: 'error' })
         } finally {
           usagePending.current = false
           if (activeRef.current) setUsageBusy(false)
@@ -697,10 +706,10 @@ window.__ModuleLoader__.load({
         quotaPending.current = true
         setQuotaBusy(true)
         try {
-          const next = await readQuotas(scope, models)
-          if (activeRef.current) setQuota(next)
+          const next = await withReadDeadline(() => readQuotas(scope, models), 65_000)
+          if (activeRef.current) setQuota(previous => next?.status === 'error' && previous?.status === 'ok' ? { ...previous, refreshError: next.message } : next)
         } catch {
-          if (activeRef.current) setQuota({ status: 'error', message: '读取配额失败。' })
+          if (activeRef.current) setQuota(previous => previous?.status === 'ok' ? { ...previous, refreshError: '读取配额失败或超时。' } : { status: 'error', message: '读取配额失败或超时。' })
         } finally {
           quotaPending.current = false
           if (activeRef.current) setQuotaBusy(false)
@@ -712,7 +721,7 @@ window.__ModuleLoader__.load({
         pricingPending.current = true
         setPricingBusy(true)
         try {
-          const next = await readPricing(force)
+          const next = await withReadDeadline(() => readPricing(force), force ? 175_000 : 15_000)
           if (activeRef.current) setPricing(next)
         } catch {
           if (activeRef.current) setPricing({ status: 'error' })
@@ -753,7 +762,7 @@ window.__ModuleLoader__.load({
             disabled: usageBusy || quotaBusy || (!readUsage && !readQuotas), onClick: () => { void refreshUsage(); void refreshQuotas() } }, t(usageBusy || quotaBusy ? '刷新中…' : '刷新')) }),
         h('div', { style: { ...PANEL, display: 'grid', gap: '10px' } },
           !usageOk
-            ? h('p', { role: 'status', style: { margin: 0 } }, usage?.status === 'error' ? t('读取本地用量失败，可刷新重试。') : t('正在读取本地用量…'))
+            ? h('p', { role: 'status', style: { margin: 0 } }, usage?.status === 'error' ? t('读取本地用量失败，可刷新重试。') : t(readUsage ? '正在读取本地用量…' : '本地用量服务不可用。'))
             : h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', textAlign: 'start' }, 'aria-label': t('Vertex AI 本地用量') },
               h('thead', null, h('tr', null, ...[t('模型'), t('今日请求'), t('输入 token'), t('输出 token'), t('费用估算')].map(title =>
                 h('th', { key: title, scope: 'col', style: { textAlign: 'start' } }, title)))),
@@ -761,18 +770,21 @@ window.__ModuleLoader__.load({
                 ...usage.models.map(row => h('tr', { key: row.model },
                   h('th', { scope: 'row', style: { textAlign: 'start', overflowWrap: 'anywhere' } }, row.model),
                   h('td', null, formatVertexNumber(row.today.requests)),
-                  h('td', null, formatVertexNumber(row.today.inputTokens)),
-                  h('td', null, formatVertexNumber(row.today.outputTokens + row.today.reasoningTokens)),
+                  h('td', null, row.today.requests > 0 && row.today.reportedRequests === 0 ? '—' : formatVertexNumber(row.today.inputTokens)),
+                  h('td', null, row.today.requests > 0 && row.today.reportedRequests === 0 ? '—' : formatVertexNumber(row.today.outputTokens + row.today.reasoningTokens)),
                   h('td', null, cost === undefined ? '—' : formatVertexMoney(costByModel.get(row.model))))),
                 h('tr', { key: '__total' },
                   h('th', { scope: 'row', style: { textAlign: 'start' } }, t('全部模型')),
                   h('td', null, formatVertexNumber(usage.today.requests)),
-                  h('td', null, formatVertexNumber(usage.today.inputTokens)),
-                  h('td', null, formatVertexNumber(usage.today.outputTokens + usage.today.reasoningTokens)),
-                  h('td', null, cost === undefined ? '—' : formatVertexMoney(cost.total)))))),
+                  h('td', null, usage.today.requests > 0 && usage.today.reportedRequests === 0 ? '—' : formatVertexNumber(usage.today.inputTokens)),
+                  h('td', null, usage.today.requests > 0 && usage.today.reportedRequests === 0 ? '—' : formatVertexNumber(usage.today.outputTokens + usage.today.reasoningTokens)),
+                  h('td', null, cost === undefined ? '—' : cost.models.length === 0 && cost.missing.length > 0 ? '—' : formatVertexMoney(cost.total)))))),
+          usage?.refreshFailed ? h('p', { role: 'status', style: { margin: 0 } }, t('刷新失败，仍显示上次成功的数据。')) : null,
+          usageOk && usage.today.reportedRequests < usage.today.requests ? h('p', { style: { margin: 0 } }, t('部分请求未收到上游 token 统计，显示值不代表完整用量。')) : null,
           cost !== undefined ? h('p', { style: { margin: 0, overflowWrap: 'anywhere' } },
-            t('今日费用估算：{amount} {currency}；按 Google Cloud 目录单价估算，不是账单金额。', { amount: formatVertexMoney(cost.total), currency: cost.currency }),
-            cost.missing.length > 0 ? ' ' + t('无价格数据的模型：{models}', { models: cost.missing.join('、') }) : null) : null,
+            cost.models.length === 0 && cost.missing.length > 0 ? t('缺少完整用量或价格，无法估算今日费用。')
+              : t(cost.missing.length > 0 ? '今日部分费用估算：{amount} {currency}；不是账单金额。' : '今日费用估算：{amount} {currency}；按 Google Cloud 目录单价估算，不是账单金额。', { amount: formatVertexMoney(cost.total), currency: cost.currency }),
+            cost.missing.length > 0 ? ' ' + t('未计入费用的模型：{models}', { models: cost.missing.join('、') }) : null) : null,
           !pricingLoaded
             ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
                 h('button', { type: 'button', style: ACTION, disabled: pricingBusy || !readPricing, onClick: () => { void refreshPricing(true) } },
@@ -787,8 +799,10 @@ window.__ModuleLoader__.load({
           ].filter(Boolean).join(' · ')) : null,
           h('div', { style: { display: 'grid', gap: '6px' } },
             h('strong', null, t('配额限额（Service Usage）')),
+            quotaOk ? h('p', { style: { margin: 0, opacity: .7 } }, t('配额上次成功读取：{time}', { time: quota.fetchedAt.replace('T', ' ').replace('Z', ' UTC') })) : null,
+            quota?.refreshError ? h('p', { role: 'status', style: { margin: 0 } }, t('刷新失败，仍显示上次成功的数据。') + ' ' + t(quota.refreshError)) : null,
             !quotaOk
-              ? h('p', { role: 'status', style: { margin: 0 } }, quota?.status === 'error' ? t('读取配额失败：{message}', { message: quota.message ?? '' }) : t('正在读取配额限额…'))
+              ? h('p', { role: 'status', style: { margin: 0 } }, quota?.status === 'error' ? t('读取配额失败：{message}', { message: t(quota.message ?? '') }) : t(readQuotas ? '正在读取配额限额…' : '配额读取服务不可用。'))
               : quota.metrics.length === 0
                 ? h('p', { style: { margin: 0 } }, t('未读取到适用的配额指标。'))
                 : quota.metrics.map(metric => h('div', { key: metric.metric, style: { display: 'grid', gap: '2px' } },
@@ -797,9 +811,11 @@ window.__ModuleLoader__.load({
                     metric.limits.filter(limit => limit.dimensions).slice(0, 8).map((limit, index) => h('span', { key: `m${index}`, style: { opacity: .8 } },
                       `${formatVertexQuotaDimensions(limit.dimensions)}: ${formatVertexNumber(limit.value)}`)))),
             quotaOk && quota.usage.length > 0 ? h('div', { style: { display: 'grid', gap: '2px' } },
-              h('strong', null, t('Cloud Monitoring 最近 1 小时用量')),
+              h('strong', null, t('Cloud Monitoring：项目最近 1 小时内各序列的最新采样')),
+              h('p', { style: { margin: 0, opacity: .7 } }, t('按采样标注区域，不是过去一小时的总量，也不是剩余额度。')),
               ...quota.usage.slice(0, 8).map((point, index) => h('span', { key: index, style: { opacity: .8 } },
-                `${point.metric.split('/').pop() ?? point.metric}${point.dimensions.base_model ? ` · ${point.dimensions.base_model}` : ''}: ${formatVertexNumber(point.value)}`)))
+                `${[point.metric.split('/').pop() ?? point.metric, point.location ?? t('区域未知'), formatVertexQuotaDimensions(point.dimensions)].filter(Boolean).join(' · ')}: ${formatVertexNumber(point.value)} · ${point.endTime.replace('T', ' ').replace('Z', ' UTC')}`)),
+              quota.usage.length > 8 ? h('p', { style: { margin: 0 } }, t('仅显示前 8 条采样。')) : null)
               : quotaOk && !quota.monitoringMessage ? h('p', { style: { margin: 0, opacity: .7 } }, t('Cloud Monitoring 未返回配额用量数据（Google 仅对部分项目导出）；请以控制台「配额与系统限制」为准。')) : null,
             quotaOk && quota.monitoringMessage ? h('p', { role: 'status', style: { margin: 0, opacity: .7 } }, quota.monitoringMessage) : null)))
     }
@@ -851,9 +867,9 @@ window.__ModuleLoader__.load({
         setAistudioModelBusy(true)
         if (force) setAistudioModelMessage(msg('正在拉取 AI Studio 模型目录…'))
         try {
-          const value = unwrap(await scope.control('models', force ? { force: true } : undefined))
+          const value = unwrap(await withReadDeadline(() => scope.control('models', force ? { force: true } : undefined), 65_000))
           if (!current()) return
-          setAistudioCatalog({ scope, models: value.models ?? [] })
+          if (value.status === 'ok') setAistudioCatalog({ scope, models: value.models ?? [] })
           setAistudioModelMessage(value.status === 'error' ? value.message ?? msg('AI Studio 目录读取失败。') : '')
         } catch (error) {
           if (current()) setAistudioModelMessage(error instanceof Error ? error.message : String(error))
@@ -1120,7 +1136,7 @@ window.__ModuleLoader__.load({
         const ids = vertexModelLines(savedVertexModelLines)
         return ids.length > 0 ? ids : undefined
       }, [savedVertexModelLines])
-      const vertexUsageKey = JSON.stringify([savedVertexScope, savedVertexModels, baseline.current.vertexServiceAccountKey, baseline.current.vertexEnabled])
+      const vertexUsageKey = JSON.stringify([savedVertexScope, savedVertexModels, baseline.current.vertexServiceAccountKey, baseline.current.vertexEnabled, baseline.current.proxyUrl, baseline.current.proxyBypass])
       const vertexScopeDirty = dirtyKeys.includes('vertexProject') || dirtyKeys.includes('vertexLocation')
       const connectionSettingsDirty = dirtyKeys.some(key => key === 'proxyUrl' || key === 'proxyBypass')
       const discardDraft = () => {
@@ -1211,11 +1227,11 @@ window.__ModuleLoader__.load({
             h('div', { style: PANEL },
               h(SettingsFields, { ...fieldProps, fields: fieldsFor('network') }))),
           h('section', { 'aria-label': t('Vertex AI 模型') },
-             h(VertexCatalogAction, { key: `${savedVertexScope}:${vertexScopeDirty}`, readModels: props.readVertexModels,
+             h(VertexCatalogAction, { key: `${vertexUsageKey}:${vertexScopeDirty}`, readModels: props.readVertexModels,
                scope: savedVertexScope, scopeDirty: vertexScopeDirty, disabled: editingDisabled, mergeModels: mergeVertexModels }),
             h(ModelOverrideList, { rows: vertexModelRows(draft.vertexModels), overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
               emptyHint: '填写 Gemini 发布商模型 ID 后，这里会显示可编辑的模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' })),
-          h(VertexUsagePanel, {
+          settingsPage === 'vertex' ? h(VertexUsagePanel, {
             key: vertexUsageKey,
             active: settingsPage === 'vertex',
             readUsage: props.readVertexUsage,
@@ -1223,7 +1239,7 @@ window.__ModuleLoader__.load({
             readPricing: props.readVertexPricing,
             scopeJson: savedVertexScope,
             models: savedVertexModels,
-          })),
+          }) : null),
       )}
 
     const PANEL = { padding: '12px 14px', borderRadius: '12px', border: '1px solid color-mix(in srgb, currentColor 12%, transparent)', background: 'color-mix(in srgb, currentColor 4%, transparent)' }

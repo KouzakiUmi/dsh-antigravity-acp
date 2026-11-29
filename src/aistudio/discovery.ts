@@ -7,7 +7,7 @@
  */
 import type { LlmModelInfo, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { resolveGeminiControls } from '../adapter/gemini-model-controls.js'
-import { catalogDisplayName } from '../adapter/model-catalog-policy.js'
+import { compactGoogleModelName } from '../adapter/model-catalog-policy.js'
 import { modelDisplayName, modelSettingFor } from '../adapter/model-settings.js'
 import type { ModelCapacity, ModelSetting } from '../adapter/model-settings.js'
 import { llmError } from '../runtime/llm-error.js'
@@ -16,7 +16,7 @@ import { AISTUDIO_PROVIDER_ID, aistudioCatalogId, aistudioDefaultEnabled, aistud
 export interface AistudioModel {
   /** 发往上游的线模型（去 `models/` 前缀）。 */
   wireModel: string
-  /** DSH 选择器键（带 `aistudio-` 前缀）。 */
+  /** 目录、设置共用的命名空间键，不作为新会话的公开模型 ID。 */
   catalogId: string
   name: string
   description?: string
@@ -45,7 +45,7 @@ export interface AistudioCatalog {
 export function selectAistudioModel(model: string, settings: ReadonlyMap<string, ModelSetting>) {
   const original = aistudioWireModel(model).replace(/^models\//u, '')
   if (!isAistudioChatModel(original)) throw llmError('AI Studio 仅支持文本对话模型', 'INVALID_MODEL')
-  const setting = modelSettingFor(settings, model, aistudioDefaultEnabled)
+  const setting = modelSettingFor(settings, aistudioCatalogId(original), aistudioDefaultEnabled)
   const wireModel = (setting.target ?? original).replace(/^models\//u, '')
   if (!isAistudioChatModel(wireModel)) throw llmError('AI Studio 模型映射必须是文本对话模型', 'INVALID_MODEL')
   return { original, wireModel, setting }
@@ -67,14 +67,15 @@ export function resolveAistudioSelection(selection: AistudioSelection, catalog?:
 }
 
 export function resolveAistudioModelInfo(model: string, settings: ReadonlyMap<string, ModelSetting>, catalog: AistudioCatalog) {
-  const entry = catalog.models.get(model)
+  const key = aistudioCatalogId(aistudioWireModel(model))
+  const entry = catalog.models.get(key)
   if (entry === undefined) throw llmError('该模型不在 AI Studio 当前目录内', 'INVALID_MODEL')
   const selection = selectAistudioModel(model, settings)
   const { controls, contextWindow, defaultMaxTokens, reasoning, compat } = resolveAistudioSelection(selection, catalog)
   const info: LlmResolvedModelInfo = {
     provider: AISTUDIO_PROVIDER_ID,
     id: model,
-    name: modelDisplayName(settings, model, entry.name),
+    name: modelDisplayName(settings, key, entry.name),
     inputModalities: compat.inputModalities,
     ...(contextWindow === undefined ? {} : { context: { contextWindow } }),
     ...(defaultMaxTokens === undefined ? {} : { defaultMaxTokens }),
@@ -148,7 +149,7 @@ function parseModel(value: Record<string, unknown>, wireModel: string): Aistudio
   const methods = Array.isArray(value.supportedGenerationMethods) ? value.supportedGenerationMethods : []
   if (!methods.includes('generateContent')) return undefined
   const upstreamName = typeof value.displayName === 'string' ? value.displayName.trim() : ''
-  const displayName = catalogDisplayName(wireModel, upstreamName || undefined)
+  const displayName = compactGoogleModelName(wireModel, upstreamName || undefined)
   const description = typeof value.description === 'string' && value.description.trim() ? value.description.trim().slice(0, 512) : undefined
   const contextWindow = positiveInteger(value.inputTokenLimit)
   const maxOutputTokens = positiveInteger(value.outputTokenLimit)

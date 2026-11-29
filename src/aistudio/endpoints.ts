@@ -5,8 +5,7 @@
  * 伪装或固定头序，普通代理感知 fetch 即可。鉴权用 `x-goog-api-key` 请求头而非
  * `?key=` 查询参数：key 不进 URL，避免出现在日志/错误消息里（设计稿 §8 脱敏要求）。
  *
- * 模型 ID 约定：DSH 选择器键带 `aistudio-` 前缀（与代理线 `antigravity-` 同口径，
- * 供设置页按链路过滤 modelOverrides）；发往上游的线模型去掉前缀。
+ * 选择器与上游使用原始模型 ID；旧 `aistudio-` ID 保留为会话别名与设置键。
  */
 import { defaultChatModelEnabled, isNonChatModel } from '../adapter/model-catalog-policy.js'
 
@@ -21,7 +20,7 @@ export function aistudioWireModel(catalogId: string): string {
   return catalogId.startsWith(AISTUDIO_MODEL_PREFIX) ? catalogId.slice(AISTUDIO_MODEL_PREFIX.length) : catalogId
 }
 
-/** 线模型 → DSH 目录键（加前缀）。 */
+/** 线模型 → 插件内部目录与设置键（加前缀，隔离不同 provider）。 */
 export function aistudioCatalogId(wireModel: string): string {
   return `${AISTUDIO_MODEL_PREFIX}${wireModel}`
 }

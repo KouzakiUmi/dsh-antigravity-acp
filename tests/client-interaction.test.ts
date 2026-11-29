@@ -308,19 +308,19 @@ describe('settings card with real React state and effects', () => {
     const { renderer } = await mount(service.remote, undefined, control)
     await act(async () => { button(renderer, 'AI Studio').props.onClick() })
     const current = () => JSON.stringify(renderer.toJSON())
-    expect(current()).toContain('Old model')
+    expect(current()).toContain('4 Old')
     expect(current()).toContain('old-mask')
     const keyInput = renderer.root.findByProps({ 'aria-label': 'AI Studio API key' })
     await act(async () => { keyInput.props.onChange({ target: { value: 'synthetic-new-key' } }) })
     await act(async () => { button(renderer, '保存 key').props.onClick() })
-    expect(current()).not.toContain('Old model')
+    expect(current()).not.toContain('4 Old')
     expect(current()).not.toContain('old-mask')
     expect(control).toHaveBeenCalledWith('models', { force: true })
     await act(async () => {
       newModels.resolve({ status: 'ok', models: [{ id: 'aistudio-gemini-4-new', name: 'Fresh model' }] })
       newKey.resolve({ status: 'ok', configured: true, writable: true, masked: 'new-mask' })
     })
-    expect(current()).toContain('Fresh model')
+    expect(current()).toContain('4 New')
     expect(current()).toContain('new-mask')
   })
 
@@ -420,7 +420,7 @@ describe('settings card with real React state and effects', () => {
     const page = renderer.root.findByProps({ id: button(renderer, route === 'aistudio' ? 'AI Studio' : 'Vertex AI').props['aria-controls'] })
     const toggles = () => page.findAllByType('input').filter(node => String(node.props.name).startsWith('model-enabled-'))
     expect(toggles().slice(0, 2).map(node => node.props.name)).toEqual([`model-enabled-${prefix + manual}`, `model-enabled-${prefix + fresh}`])
-    expect(toggles().find(node => node.props.name === `model-enabled-${prefix + fresh}`)?.props['aria-label']).toBe('Gemini 4 Flash-Lite')
+    expect(toggles().find(node => node.props.name === `model-enabled-${prefix + fresh}`)?.props['aria-label']).toBe('4 Flash-Lite')
     expect(toggles().map(node => node.props.name)).not.toContain(`model-enabled-${prefix + nonchat}`)
     expect(toggles().map(node => node.props.name)).not.toContain(`model-enabled-${prefix + supplemental}`)
     expect(page.findAllByProps({ className: 'agy-model-legacy' }).length).toBeGreaterThanOrEqual(2)
@@ -605,9 +605,9 @@ describe('settings card with real React state and effects', () => {
       oldKey.resolve({ status: 'ok', configured: true, writable: true, masked: 'old-mask' })
     })
     const rendered = JSON.stringify(renderer.toJSON())
-    expect(rendered).toContain('Fresh model')
+    expect(rendered).toContain('4 New')
     expect(rendered).toContain('new-mask')
-    expect(rendered).not.toContain('Old model')
+    expect(rendered).not.toContain('4 Old')
     expect(rendered).not.toContain('old-mask')
   })
 
@@ -652,6 +652,37 @@ it('AUDIT: registered AI Studio must not show route unregistered', async () => {
   expect(renderedText(renderer)).not.toContain('路由未注册')
   await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
   expect(renderedText(renderer)).toContain('路由未注册')
+})
+
+
+
+it('keeps the last Vertex quota after a failed refresh and labels sample region and time', async () => {
+  const service = transport(document({ vertexEnabled: true, vertexProject: 'fixture-project', vertexLocation: 'global' }))
+  const read = vi.fn()
+    .mockResolvedValueOnce({ status: 'ok', fetchedAt: '2026-11-29T12:00:00Z',
+      metrics: [], usage: [{ metric: 'aiplatform.googleapis.com/requests', location: 'asia-east1', endTime: '2026-11-29T11:57:00Z', dimensions: { base_model: 'gemini-4-hydrogen' }, value: 12 }] })
+    .mockResolvedValueOnce({ status: 'error', message: 'fixture refresh failed' })
+  const { renderer } = await mount(service.remote, undefined, undefined, undefined, undefined, read)
+  await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
+  const refresh = () => renderer.root.findByProps({ 'aria-label': '刷新 Vertex AI 用量与配额' })
+  await act(async () => { refresh().props.onClick() })
+  expect(refresh().props.disabled).toBe(false)
+  const result = renderedText(renderer)
+  for (const value of ['asia-east1', '2026-11-29 11:57:00 UTC', '配额上次成功读取', '刷新失败，仍显示上次成功的数据', 'fixture refresh failed']) expect(result).toContain(value)
+})
+
+it('keeps the last AI Studio model catalog if a manual refresh fails', async () => {
+  const service = transport(document({ aistudioEnabled: true }))
+  const control = async (method: string, args?: { force?: boolean }) => method !== 'models' ? { status: 'unconfigured' } : args?.force
+    ? { status: 'error', message: 'fixture model refresh failed', models: [] }
+    : { status: 'ok', models: [{ id: 'aistudio-gemini-4-neon', name: 'Gemini 4 Neon Long Upstream Label' }] }
+  const { renderer } = await mount(service.remote, undefined, control)
+  await act(async () => { renderer.root.findByProps({ 'aria-label': '刷新 AI Studio 模型目录' }).props.onClick() })
+  const result = renderedText(renderer)
+  expect(result).toContain('fixture model refresh failed')
+  expect(result).toContain('4 Neon')
+  expect(result).toContain('gemini-4-neon')
+  expect(renderer.root.findByProps({ className: 'agy-model-id' }).children).toEqual(['gemini-4-neon'])
 })
 
 it('AUDIT: changing the saved Vertex project during a quota refresh must ignore the old result', async () => {

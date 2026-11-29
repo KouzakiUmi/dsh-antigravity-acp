@@ -39,7 +39,7 @@ dsh plugin --profile web add dsh-google-one
 
 1. **安装并启用**：按部署方式重载或重启，让 Host 与 Client 一起生效；只刷新页面不保证 Host 已升级。
 2. **打开「设置 → AI Studio」或「设置 → Vertex AI」填凭据**：AI Studio 填 Gemini API key（经宿主凭据接缝按引用名保存，设置里只留引用名）；Vertex AI 填项目、区域，按需填入服务账号密钥文件路径，留空则走 ADC 查找链。两者都默认关闭，保存开关即注册对应路由。
-3. **拉取模型、选择模型，开始对话**：在设置页点「拉取模型」把候选合并进草稿并保存，然后在 DSH 模型选择器里选 `aistudio` 或 `vertex-ai` 的模型。工具调用继续走 DSH 的校验、审批与执行。
+3. **拉取模型、选择模型，开始对话**：在设置页点「拉取模型」把候选合并进草稿并保存，然后在 DSH 模型选择器里按 `AI Studio` 或 `Vertex AI` 选原始 Google 模型 ID。旧会话不必重选。工具调用继续走 DSH 的校验、审批与执行。
 
 ## 选择接入方式
 

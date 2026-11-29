@@ -35,6 +35,12 @@ export function defaultChatModelEnabled(id: string): boolean {
   return !/^(?:aistudio|vertex-ai)-/u.test(id) || isGemini4Model(id)
 }
 
+/** Short provider-scoped labels; preserve the model variant and leave custom labels to overrides. */
+export function compactGoogleModelName(id: string, fallback?: string): string {
+  const bare = bareModelId(id)
+  return bare.startsWith('gemini-') ? catalogDisplayName(id).replace(/^Gemini /u, '').replace(/\bExperimental\b/u, 'Exp') : (fallback?.trim() || id)
+}
+
 /** Keep real upstream labels, but replace raw Gemini IDs and normalize obvious formatting. */
 export function catalogDisplayName(id: string, fallback?: string): string {
   const label = fallback?.trim()

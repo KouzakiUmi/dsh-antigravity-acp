@@ -39,11 +39,14 @@ describe('AI Studio 目录策略', () => {
     }))
     const overrides: Record<string, ModelOverride> = {}
     const { adapter } = makeAdapter({ models: rows, readSettings: () => ({ modelOverrides: overrides }) })
-    expect((await adapter.listModels(AISTUDIO_PROVIDER_ID)).map(row => row.id)).toEqual(['aistudio-gemini-4-hydrogen'])
+    expect((await adapter.listModels(AISTUDIO_PROVIDER_ID)).map(row => row.id)).toEqual(['gemini-4-hydrogen'])
     overrides['aistudio-gemini-3.5-flash-lite'] = { enabled: true, name: '自定义显示名' }
     overrides['aistudio-gemini-4-hydrogen'] = { enabled: false }
-    expect(await adapter.listModels(AISTUDIO_PROVIDER_ID)).toMatchObject([{ id: 'aistudio-gemini-3.5-flash-lite', name: '自定义显示名' }])
-    await expect(adapter.resolveModel(AISTUDIO_PROVIDER_ID, 'aistudio-gemini-4-hydrogen')).resolves.toMatchObject({ name: 'Gemini 4 Hydrogen' })
+    expect(await adapter.listModels(AISTUDIO_PROVIDER_ID)).toMatchObject([{ id: 'gemini-3.5-flash-lite', name: '自定义显示名' }])
+    for (const id of ['aistudio-gemini-4-hydrogen', 'gemini-4-hydrogen']) {
+      await expect(adapter.resolveModel(AISTUDIO_PROVIDER_ID, id)).resolves.toMatchObject({ id, name: '4 Hydrogen' })
+    }
+    expect(adapter.providerInfo(AISTUDIO_PROVIDER_ID).name).toBe('AI Studio')
   })
 
   it('拒绝已知非聊天映射，既拦截专用 ID，也尊重发现时的明确输出元数据', async () => {
@@ -240,7 +243,8 @@ describe('AI Studio 流式生成', () => {
     // 弥合集成探针手动重建与宿主实际组装的缺口：把真实 adapter 流喂进宿主 BlockAssembler，
     // 用其 blocks()/replayState 重建助手消息再续轮。宿主正常路径保留全部块（含空 text），
     // replay 信封按块数量对齐保留；max-tokens 时块与 replay 同步裁剪。锁定全链路签名不丢。
-    const { adapter, calls } = makeAdapter({ events: [event([{ functionCall: { id: 'fixture-wire', name: 'weather', args: { city: 'Paris' } }, thoughtSignature: 'sig-host' }, { text: '' }], 'STOP')] })
+    const signature = 'SUdO'.repeat(8192) // 32 KiB, representing an opaque upstream value.
+    const { adapter, calls } = makeAdapter({ events: [event([{ functionCall: { id: 'fixture-wire', name: 'weather', args: { city: 'Paris' } }, thought_signature: signature }, { text: '' }], 'STOP')] })
     const assembler = new BlockAssembler()
     for await (const chunk of adapter.stream(options)) assembler.push(chunk)
     const hostBlocks = assembler.blocks()
@@ -251,10 +255,10 @@ describe('AI Studio 流式生成', () => {
     const assistant = createAssistantMessage({ content: hostBlocks, source: { provider: AISTUDIO_PROVIDER_ID, model, replayState: hostReplay } })
     const call = hostBlocks.find(block => block.type === 'tool-call')!
     const result = createToolResultMessage({ callId: call.id, content: [{ type: 'text', text: 'sunny' }], isError: false })
-    await collect(adapter.stream({ ...options, messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }), assistant, result] }))
+    await collect(adapter.stream({ ...options, model: 'gemini-2.5-flash', messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }), assistant, result] }))
     const body = JSON.parse(String(calls.at(-1)?.init?.body)) as { contents: { parts: { functionCall?: unknown; thoughtSignature?: string }[] }[] }
     const modelParts = body.contents.find(content => content.parts.some(part => part.functionCall !== undefined))
-    expect(modelParts?.parts[0]).toMatchObject({ functionCall: { id: 'fixture-wire', name: 'weather', args: { city: 'Paris' } }, thoughtSignature: 'sig-host' })
+    expect(modelParts?.parts[0]).toMatchObject({ functionCall: { id: 'fixture-wire', name: 'weather', args: { city: 'Paris' } }, thoughtSignature: signature })
     expect(body.contents.at(-1)).toMatchObject({ parts: [{ functionResponse: { id: 'fixture-wire', name: 'weather' } }] })
   })
 
@@ -304,6 +308,29 @@ describe('AI Studio 错误映射', () => {
     await expect(collect(adapter.stream(options))).rejects.toMatchObject({ code: 'RATE_LIMIT' })
   })
 
+  it('preserves separate signed text parts and only signs the first parallel tool call', async () => {
+    const { adapter } = makeAdapter({ events: [
+      event([{ text: 'first', thoughtSignature: 'sig-text-one' }, { text: 'second', thoughtSignature: 'sig-text-two' }]),
+      event([{ functionCall: { id: 'one', name: 'weather', args: {} }, thoughtSignature: 'sig-tool' },
+        { functionCall: { id: 'two', name: 'weather', args: {} } }], 'STOP'),
+    ] })
+    const assembler = new BlockAssembler()
+    for await (const chunk of adapter.stream(options)) assembler.push(chunk)
+    expect(assembler.replayState?.blocks).toEqual([
+      { kind: 'text', signature: 'sig-text-one' }, { kind: 'text', signature: 'sig-text-two' },
+      { kind: 'tool-call', wireCallId: 'one', signature: 'sig-tool' }, { kind: 'tool-call', wireCallId: 'two' },
+    ])
+  })
+
+  it('classifies a missing thought signature as invalid replay rather than generic upstream failure', async () => {
+    const { adapter } = makeAdapter({ streamStatus: 400, streamBody: JSON.stringify({
+      error: { message: 'Function call is missing a thought_signature in functionCall parts.' },
+    }) })
+    await expect(collect(adapter.stream(options))).rejects.toMatchObject({
+      code: 'INVALID_REPLAY_STATE', message: expect.stringContaining('新一轮或新会话'),
+    })
+  })
+
   it('HTTP 400 上下文超限 → CONTEXT_WINDOW_EXCEEDED', async () => {
     const { adapter } = makeAdapter({ streamStatus: 400, streamBody: JSON.stringify({ error: { message: 'The input token count exceeds the context window' } }) })
     await expect(collect(adapter.stream(options))).rejects.toMatchObject({ code: 'CONTEXT_WINDOW_EXCEEDED' })
@@ -344,7 +371,7 @@ describe('AI Studio 模型目录', () => {
       readSettings: () => ({ modelOverrides: { 'aistudio-gemini-2.5-flash': { enabled: true, name: '我的 Flash' }, 'aistudio-gemini-2.5-pro': { enabled: false } } }),
     })
     const models = await adapter.listModels(AISTUDIO_PROVIDER_ID)
-    expect(models.map(m => m.id)).toEqual(['aistudio-gemini-2.5-flash'])
+    expect(models.map(m => m.id)).toEqual(['gemini-2.5-flash'])
     expect(models[0]!.name).toBe('我的 Flash')
   })
 
@@ -372,11 +399,11 @@ describe('AI Studio 模型目录', () => {
       { name: 'models/gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', supportedGenerationMethods: ['generateContent'] },
     ]
     const bare = makeAdapter({ models: catalog })
-    expect((await bare.adapter.listModels(AISTUDIO_PROVIDER_ID)).map(m => m.id)).toEqual(['aistudio-gemini-4-argon'])
+    expect((await bare.adapter.listModels(AISTUDIO_PROVIDER_ID)).map(m => m.id)).toEqual(['gemini-4-argon'])
     const enabled = makeAdapter({ models: catalog, readSettings: () => ({ modelOverrides: { 'aistudio-gemini-2.5-flash': { enabled: true } } }) })
-    expect((await enabled.adapter.listModels(AISTUDIO_PROVIDER_ID)).map(m => m.id).sort()).toEqual(['aistudio-gemini-2.5-flash', 'aistudio-gemini-4-argon'])
+    expect((await enabled.adapter.listModels(AISTUDIO_PROVIDER_ID)).map(m => m.id).sort()).toEqual(['gemini-2.5-flash', 'gemini-4-argon'])
     const nameOnly = makeAdapter({ models: catalog, readSettings: () => ({ modelOverrides: { 'aistudio-gemini-2.5-flash': { name: '改名' } } }) })
-    expect((await nameOnly.adapter.listModels(AISTUDIO_PROVIDER_ID)).map(m => m.id)).toEqual(['aistudio-gemini-4-argon'])
+    expect((await nameOnly.adapter.listModels(AISTUDIO_PROVIDER_ID)).map(m => m.id)).toEqual(['gemini-4-argon'])
   })
 
   it('resolveModel 返回容量与文本模态', async () => {

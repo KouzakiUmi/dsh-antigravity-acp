@@ -5,6 +5,10 @@ export const VERTEX_PROVIDER_ID = 'vertex-ai'
 export const VERTEX_MODEL_PREFIX = `${VERTEX_PROVIDER_ID}-`
 export const VERTEX_LABEL = 'Vertex AI'
 
+export function vertexWireCatalogId(id: string): string {
+  return id.startsWith(VERTEX_MODEL_PREFIX) ? id.slice(VERTEX_MODEL_PREFIX.length) : id
+}
+
 export interface VertexScope { readonly project: string; readonly location: string }
 export interface VertexTarget extends VertexScope { readonly model: string; readonly wireModel: string }
 

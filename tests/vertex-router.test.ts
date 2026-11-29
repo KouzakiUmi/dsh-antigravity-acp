@@ -42,7 +42,7 @@ it('delays registration for dependencies, refreshes live models and cleans up wh
     expect(ctx.llm.listProviders().map(p => p.id)).toEqual(['vertex-ai'])
     models = ['gemini-4-neon']; listeners.forEach(notify => notify())
     expect(changes).toHaveBeenCalledWith('vertex-ai')
-    expect((await ctx.llm.listModels('vertex-ai')).map(m => m.id)).toEqual(['vertex-ai-gemini-4-neon'])
+    expect((await ctx.llm.listModels('vertex-ai')).map(m => m.id)).toEqual(['gemini-4-neon'])
     enabled = false; listeners.forEach(notify => notify())
     expect(ctx.llm.listProviders()).toEqual([])
     enabled = true; listeners.forEach(notify => notify())

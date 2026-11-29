@@ -5,6 +5,8 @@ import type { VertexUsageCost, VertexUsageSnapshot } from './usage.js'
 
 const CATALOG_URL = 'https://cloudbilling.googleapis.com/v1/services/C7E2-9256-1C43/skus'
 const PAGE_SIZE = 500
+const MAX_PAGES = 80
+const CATALOG_TIMEOUT_MS = 165_000
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const CACHE_VERSION = 1
 
@@ -144,7 +146,13 @@ export function estimateVertexCost(snapshot: VertexPricingSnapshot, usage: Verte
   const missing: string[] = []
   for (const row of usage.models) {
     const pricing = pricingForModel(snapshot, row.model, location)
-    if (pricing === undefined) { missing.push(row.model); continue }
+    if (pricing === undefined || row.today.reportedRequests < row.today.requests
+      || (row.today.inputTokens > 0 && pricing.inputPerMillion <= 0)
+      || (row.today.outputTokens > 0 && pricing.outputPerMillion <= 0)
+      || (row.today.reasoningTokens > 0 && (pricing.thinkingOutputPerMillion ?? pricing.outputPerMillion) <= 0)) {
+      missing.push(row.model)
+      continue
+    }
     const input = row.today.inputTokens / 1e6 * pricing.inputPerMillion
     const output = row.today.outputTokens / 1e6 * pricing.outputPerMillion
     const reasoning = row.today.reasoningTokens / 1e6 * (pricing.thinkingOutputPerMillion ?? pricing.outputPerMillion)
@@ -168,7 +176,7 @@ interface CacheFile {
  * `~/.cache/dsh-google-one/vertex-pricing.json` 各缓存 24 小时。
  */
 export class VertexPricingService {
-  private cache?: { loadedAt: number; snapshot: VertexPricingSnapshot }
+  private cache?: VertexPricingSnapshot
   private loading?: Promise<VertexPricingResult>
 
   constructor(private readonly options: {
@@ -176,47 +184,54 @@ export class VertexPricingService {
     fetch: typeof fetch
     project(): string
     now?: () => number
+    cacheFile?: string
+    timeoutMs?: number
   }) {}
 
   async load(force = false): Promise<VertexPricingResult> {
     const now = this.options.now?.() ?? Date.now()
-    if (this.cache !== undefined && now - this.cache.loadedAt < CACHE_TTL_MS) return this.cache.snapshot
-    const disk = await this.readCache(now)
-    if (disk !== undefined || !force) {
-      return disk ?? { status: 'error', message: '价格目录未加载。' }
-    }
+    if (this.cache !== undefined && isFresh(this.cache.fetchedAt, now)) return this.cache
     if (this.loading !== undefined) return this.loading
-    this.loading = this.fetch().finally(() => { this.loading = undefined })
+    if (!force) return await this.readCache(now) ?? { status: 'error', message: '价格目录未加载。' }
+    // Coalesce the disk read too, so a fast failed fetch cannot race slower concurrent reads.
+    this.loading = this.readCache(now).then(disk => disk ?? this.fetch()).finally(() => { this.loading = undefined })
     return this.loading
   }
 
   /** 只用已缓存的目录估算费用；未加载时返回 undefined。 */
   estimate(usage: VertexUsageSnapshot, location: string): VertexCostEstimate | undefined {
     if (this.cache === undefined) return undefined
-    return estimateVertexCost(this.cache.snapshot, usage, location)
+    return estimateVertexCost(this.cache, usage, location)
   }
 
   private async readCache(now: number): Promise<VertexPricingSnapshot | undefined> {
     try {
-      const path = cachePath()
+      const path = this.options.cacheFile ?? cachePath()
       const raw = JSON.parse(await readFile(path, 'utf8')) as CacheFile
       if (raw.version !== CACHE_VERSION || typeof raw.fetchedAt !== 'string' || !isRecord(raw.models)) return undefined
-      if (now - Date.parse(raw.fetchedAt) >= CACHE_TTL_MS) return undefined
+      if (!isFresh(raw.fetchedAt, now)) return undefined
+      const price = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+      if (!Object.values(raw.models).every(model => isRecord(model) && price(model.inputPerMillion) && price(model.outputPerMillion)
+        && (model.thinkingOutputPerMillion === undefined || price(model.thinkingOutputPerMillion)))) return undefined
       const snapshot: VertexPricingSnapshot = { status: 'ok', fetchedAt: raw.fetchedAt, currency: typeof raw.currency === 'string' ? raw.currency : 'USD', source: 'cache', models: raw.models }
-      this.cache = { loadedAt: now, snapshot }
+      this.cache = snapshot
       return snapshot
     } catch { return undefined }
   }
 
   private async fetch(): Promise<VertexPricingResult> {
-    const controller = new AbortController()
-    const signal = controller.signal
+    const signal = AbortSignal.timeout(this.options.timeoutMs ?? CATALOG_TIMEOUT_MS)
     try {
-      const token = await this.options.token(signal)
       const project = this.options.project()
+      if (project === '') return { status: 'error', message: '请先配置 Vertex AI 项目再读取价格。' }
+      const token = await this.options.token(signal)
       const skus: unknown[] = []
       let pageToken: string | undefined
+      const seen = new Set<string>()
+      let pages = 0
       do {
+        signal.throwIfAborted()
+        if (++pages > MAX_PAGES) return { status: 'error', message: '价格目录超过读取上限。' }
         const params = new URLSearchParams({ pageSize: String(PAGE_SIZE) })
         if (pageToken !== undefined) params.set('pageToken', pageToken)
         const response = await this.options.fetch(`${CATALOG_URL}?${params}`, {
@@ -228,23 +243,33 @@ export class VertexPricingService {
         if (!isRecord(body) || !Array.isArray(body.skus)) return { status: 'error', message: 'Billing Catalog 返回格式无效' }
         skus.push(...body.skus)
         pageToken = typeof body.nextPageToken === 'string' && body.nextPageToken.length > 0 ? body.nextPageToken : undefined
+        if (pageToken !== undefined) {
+          if (seen.has(pageToken)) return { status: 'error', message: '价格目录返回了重复分页。' }
+          seen.add(pageToken)
+        }
       } while (pageToken !== undefined)
+      signal.throwIfAborted()
       const { models, currency } = parseVertexSkus(skus)
       if (Object.keys(models).length === 0) return { status: 'error', message: 'Billing Catalog 中未找到可用的 Gemini 文本价格' }
-      const snapshot: VertexPricingSnapshot = { status: 'ok', fetchedAt: new Date().toISOString(), currency, source: 'catalog', models }
-      this.cache = { loadedAt: Date.now(), snapshot }
+      const snapshot: VertexPricingSnapshot = { status: 'ok', fetchedAt: new Date(this.options.now?.() ?? Date.now()).toISOString(), currency, source: 'catalog', models }
+      this.cache = snapshot
       try {
-        const path = cachePath()
+        const path = this.options.cacheFile ?? cachePath()
         await mkdir(dirname(path), { recursive: true })
         const cache: CacheFile = { version: CACHE_VERSION, fetchedAt: snapshot.fetchedAt, currency, models }
         await writeFile(path, JSON.stringify(cache), 'utf8')
       } catch { /* 磁盘缓存失败不影响内存结果 */ }
       return snapshot
-    } catch (error) {
-      if (signal.aborted) return { status: 'error', message: '价格目录读取已取消。' }
-      return { status: 'error', message: error instanceof Error ? error.message : String(error) }
+    } catch {
+      if (signal.aborted) return { status: 'error', message: '价格目录读取超时，请重试。' }
+      return { status: 'error', message: '无法读取价格目录，请检查凭据和网络。' }
     }
   }
+}
+
+function isFresh(fetchedAt: string, now: number): boolean {
+  const age = now - Date.parse(fetchedAt)
+  return age >= 0 && age < CACHE_TTL_MS
 }
 
 function cachePath(): string {

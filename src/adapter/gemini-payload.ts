@@ -2,12 +2,13 @@ import type { RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { AdapterRequestOptions } from './request-options.js'
 import { llmError } from '../runtime/llm-error.js'
 import { containsControl } from '../proxy/gemini-stream.js'
+import { safeGeminiSignature } from './gemini-signature.js'
+export { safeGeminiSignature } from './gemini-signature.js'
 import { buildProxyFunctionDeclarations } from './gemini-tools.js'
 import { geminiGenerationConfig, type resolveGeminiControls } from './gemini-model-controls.js'
 
 export type GeminiReplayBlockKind = 'text' | 'reasoning' | 'tool-call'
 export interface GeminiReplayBlock { readonly kind: GeminiReplayBlockKind; readonly signature?: string; readonly wireCallId?: string }
-export const GEMINI_MAX_SIGNATURE_LENGTH = 16 * 1024
 
 interface GeminiPayloadOptions {
   label: string
@@ -88,10 +89,6 @@ function mapMessage(message: RequestMessage, toolNames: Map<string, ToolBinding>
 
 function isReplayKind(kind: string): kind is GeminiReplayBlockKind {
   return kind === 'text' || kind === 'reasoning' || kind === 'tool-call'
-}
-
-export function safeGeminiSignature(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 && value.length <= GEMINI_MAX_SIGNATURE_LENGTH && !containsControl(value) ? value : undefined
 }
 
 export function safeGeminiWireCallId(value: unknown): string | undefined {
