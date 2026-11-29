@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { pill, settings, models, escape, injectedStyles } from './preview-kit.mjs'
+import { settings, vertexSettings, injectedStyles } from './preview-kit.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const work = join(root, '.local-preview', 'render')
@@ -28,38 +28,22 @@ function shot(name, html, width, height, out) {
   manifest.push({ html: file, width, height, out })
 }
 
-const popup = (theme, model = 'claude-sonnet-5-5') => `<div style="position:relative;display:inline-block">${pill(model, true)}</div>`
-const modelRows = (theme) => models.map((m) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 4px;border-bottom:1px solid #8883"><span style="font-size:15px">${escape(m.name)}</span>${pill(m.id)}</div>`).join('')
-
-// ---- 市场截图 / 功能预览共用的面板 ----
-function popoverPage(themeName) {
+const settingsPage = (themeName, body = settings) => {
   const t = themes[themeName]
-  return `<style>${baseCss(t)}body{background:${t.bg};width:420px;height:620px;display:flex;align-items:flex-end;justify-content:flex-end;padding:20px}</style><body>${popup(t)}</body>`
-}
-function pillsPage(themeName) {
-  const t = themes[themeName]
-  return `<style>${baseCss(t)}body{background:${t.bg};width:420px;padding:16px 24px}</style><body><div style="font-size:13px;opacity:.7;padding:4px">模型选择器旁的额度药丸</div>${modelRows(t)}</body>`
-}
-function settingsPage(themeName) {
-  const t = themes[themeName]
-  return `<style>${baseCss(t)}body{background:${t.bg};width:680px;padding:15px}</style><body><div class="card">${settings}</div></body>`
+  return `<style>${baseCss(t)}body{background:${t.bg};width:680px;padding:15px}</style><body><div class="card">${body}</div></body>`
 }
 
 // 1) 市场截图（可由 screenshots.json 引用）
 shot('settings-dark', settingsPage('dark'), 680, 1560, join(root, 'assets/screenshots/settings-dark.png'))
 shot('settings-light', settingsPage('light'), 680, 1560, join(root, 'assets/screenshots/settings-light.png'))
-shot('popover-light', popoverPage('light'), 420, 620, join(root, 'assets/screenshots/quota-popover-light.png'))
-shot('popover-dark', popoverPage('dark'), 420, 620, join(root, 'assets/screenshots/quota-popover-dark.png'))
-shot('pills-dark', pillsPage('dark'), 420, 220, join(root, 'assets/screenshots/model-pills-dark.png'))
 
-// 2) 功能预览：额度弹层 + 药丸 + 设置页片段（亮 / 暗各一张）
+// 2) 功能预览：模型页 + Vertex 页（亮 / 暗各一张）
 for (const themeName of ['light', 'dark']) {
   const t = themes[themeName]
-  const html = `<style>${baseCss(t)}body{background:${t.bg};width:1200px;height:1000px;padding:28px;display:grid;grid-template-columns:400px 1fr;gap:28px;overflow:hidden}
-.col{display:flex;flex-direction:column;gap:20px;min-width:0}.cap{font-size:13px;opacity:.65;margin:0 0 8px 4px}.clip{height:940px;overflow:hidden;position:relative}.clip:after{content:'';position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,${t.bg})}</style>
-<body><div class="col"><div><p class="cap">模型选择器旁：额度随当前模型切换</p><div class="card" style="padding:4px 14px">${modelRows(t)}</div></div>
-<div style="height:720px;display:flex;align-items:flex-end;justify-content:flex-end;margin-top:auto">${popup(t)}</div></div>
-<div><p class="cap">设置 → Antigravity ACP</p><div class="clip"><div class="card">${settings}</div></div></div></body>`
+  const html = `<style>${baseCss(t)}body{background:${t.bg};width:1200px;height:1000px;padding:28px;display:grid;grid-template-columns:1fr 1fr;gap:28px;overflow:hidden}
+.col{min-width:0}.cap{font-size:13px;opacity:.65;margin:0 0 8px 4px}.clip{height:940px;overflow:hidden;position:relative}.clip:after{content:'';position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,${t.bg})}</style>
+<body><div class="col"><p class="cap">设置 → 模型</p><div class="clip"><div class="card">${settings}</div></div></div>
+<div class="col"><p class="cap">设置 → Vertex AI</p><div class="clip"><div class="card">${vertexSettings}</div></div></div></body>`
   shot('features-' + themeName, html, 1200, 1000, join(root, `assets/readme/features-${themeName}.png`))
 }
 

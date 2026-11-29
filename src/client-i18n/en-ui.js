@@ -220,7 +220,6 @@ const EN_UI = {
   '模型': 'Models',
   '高级': 'Advanced',
   '路由未注册': 'Route not registered',
-  'ACP 模式': 'ACP mode',
   '模型列表': 'Model list',
   '刷新模型目录': 'Refresh model catalog',
   '正在刷新…': 'Refreshing…',

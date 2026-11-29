@@ -1,5 +1,5 @@
 /**
- * Browser settings section for the Antigravity ACP bundle.
+ * Browser settings section for the Antigravity bundle.
  * Loaded by DSH ModuleLoader; React is provided by the shell (do not bundle Node).
  *
  * Transport notes (verified against the installed shell contract, not guessed):
@@ -50,21 +50,8 @@ window.__ModuleLoader__.load({
      * 框只会得到「值不是真值、保存整批失败」，所以这里只在卡片上给出指引，实际
      * 修改走插件的普通配置编辑器，保存后由宿主重载生效。
      */
-    const PLAIN_FIELD_LABELS = [
-      msg('最大 ACP 连接数（maxConcurrentSessions）'),
-      msg('连接排队超时（queueTimeoutMs）'),
-      msg('普通请求超时（requestTimeoutMs）'),
-      msg('握手超时（handshakeTimeoutMs）'),
-      msg('浏览器登录超时（authTimeoutMs）'),
-      msg('单轮生成超时（promptTimeoutMs）'),
-      msg('单次 prompt 字节预算（promptByteBudget）'),
-      msg('工具目录字节预算（toolCatalogByteBudget）'),
-      msg('工具调用聚合窗口（bridgeParkSettleMs）'),
-      msg('ACP Server 路径（binaryPath）'),
-      msg('自动下载 ACP Server（autoDownload）'),
-      msg('ACP Server 版本（acpVersion）'),
-      msg('ACP 额外启动参数（extraArgs）'),
-    ]
+    // 普通配置字段已全部移除：本插件不再有需要重载宿主的配置项。
+    const PLAIN_FIELD_LABELS = []
 
     /** 逐模型设置：键是 DSH 选择器里的模型 ID，值是开关、默认档位、显示名与官方 ID 映射。 */
     const OVERRIDES_KEY = 'modelOverrides'
@@ -110,7 +97,7 @@ window.__ModuleLoader__.load({
     }
     /* @include-catalog-policy */
 
-    /** ACP / 代理额外应用其官方退役表。 */
+    /** 已退役家族不自动启用，除非用户显式配置。 */
     function defaultEnabledFor(id) {
       const routeId = String(id ?? '')
       const direct = routeId.startsWith('aistudio-') || routeId.startsWith(VERTEX_MODEL_PREFIX)
@@ -309,50 +296,6 @@ window.__ModuleLoader__.load({
       return result
     }
 
-    const RUNTIME_PHASES = {
-      idle: msg('尚未启动'), binary: msg('准备运行文件'), credentials: msg('准备登录态'), spawn: msg('启动进程'),
-      initialize: msg('等待握手'), authenticate: msg('等待登录'), ready: msg('连接就绪'), connection: msg('准备连接'),
-      session: msg('建立会话'), model: msg('选择模型'), prompt: msg('等待模型首块'), streaming: msg('正在输出'),
-      'waiting-tools': msg('等待 DSH 工具结果'), continuing: msg('等待工具后的回复'), recycling: msg('回收进程'),
-      stopped: msg('已停止'), error: msg('连接异常'), disposed: msg('插件已卸载'),
-    }
-    const phaseName = (phase) => t(RUNTIME_PHASES[phase] ?? phase)
-    function runtimeBusy(runtime) {
-      if (runtime?.queue && (runtime.queue.active > 0 || runtime.queue.parked > 0 || runtime.queue.waiting > 0)) return true
-      return runtime && !['idle', 'ready', 'stopped', 'error', 'disposed'].includes(runtime.phase)
-    }
-    function duration(ms) {
-      if (!Number.isFinite(ms)) return '—'
-      if (ms < 1000) return Math.round(ms) + ' ms'
-      if (ms < 60000) return (ms / 1000).toFixed(2) + ' s'
-      return t('{minutes} 分 {seconds} 秒', { minutes: Math.floor(ms / 60000), seconds: Math.floor(ms % 60000 / 1000) })
-    }
-    /** 连接中且进程仍在启动时，给出阶段、已用时间与冷启动提示（官方进程冷启动可达 1 分钟）。 */
-    function startupHint(account) {
-      const runtime = account?.runtime
-      if (account?.state !== 'connecting' || !runtime || !['binary', 'credentials', 'spawn', 'initialize', 'authenticate', 'session'].includes(runtime.phase)) return undefined
-      const slow = ['spawn', 'initialize'].includes(runtime.phase) ? t('；官方进程冷启动首次可能需要约 1 分钟，请耐心等待') : ''
-      return t('{phase}… 已用 {time}{slow}', { phase: phaseName(runtime.phase), time: duration(runtime.phaseElapsedMs), slow })
-    }
-    function connectionStatus(account, registered) {
-      const runtime = account?.runtime
-      const ready = runtime?.phase === 'ready'
-      const busy = runtimeBusy(runtime) || ['connecting', 'cancelling'].includes(account?.state)
-      const error = account?.state === 'error' || runtime?.phase === 'error' || registered === false
-      const label = t(registered === false ? 'Provider 未注册'
-        : error ? '连接需要检查'
-          : busy ? account?.state === 'cancelling' ? '正在取消连接' : '正在准备连接'
-            : ready ? account?.state === 'connected' ? '账户已验证' : 'ACP 已预热'
-              : account?.state === 'cancelled' || runtime?.phase === 'stopped' ? '连接已停止'
-                : account?.state === 'connected' ? '账户已验证' : '尚未验证连接')
-      const description = account?.runtime?.phase === 'stopped'
-        ? t('ACP 连接已停止，可以重新预热。')
-        : account?.runtime?.phase === 'error'
-          ? t(account.runtime.error ?? account?.message ?? 'ACP 连接异常，请重试。')
-          : registered === false ? t('请确认插件已启用，Host 与 Client 均已加载。')
-            : startupHint(account) ?? t(account?.message ?? '连接后可读取模型目录，不发送聊天消息。')
-      return { label, description, ready, busy, error, color: error ? '#ef4444' : ready ? '#22c55e' : busy ? '#eab308' : '#94a3b8' }
-    }
     function StatusDot({ color }) {
       return h('span', { 'aria-hidden': true, style: { width: '7px', height: '7px', flex: '0 0 auto', borderRadius: '50%', background: color } })
     }
@@ -1042,7 +985,7 @@ window.__ModuleLoader__.load({
           setDirtyKeys([...dirty.current])
           setConflicts((previous) => [...new Set([...previous.filter((key) => dirty.current.has(key)), ...changed])])
           setWritable(settings?.writable === true)
-          if (!found) setStatus({ kind: 'error', text: msg('宿主尚未提供 Antigravity ACP 的可编辑设置。请确认 Host 与 Client 插件版本一致，并重新加载插件后刷新配置。') })
+          if (!found) setStatus({ kind: 'error', text: msg('宿主尚未提供 Antigravity 的可编辑设置。请确认 Host 与 Client 插件版本一致，并重新加载插件后刷新配置。') })
           else if (!preserveStatus) setStatus(null)
         } catch (cause) {
           if (alive.current && version === settingsVersion.current) setStatus({ kind: 'error', text: cause instanceof Error ? cause.message : String(cause) })
@@ -1143,7 +1086,6 @@ window.__ModuleLoader__.load({
         setStatus({ kind: 'ok', text: msg('已撤销未保存修改。') })
       }
 
-      const connection = connectionStatus(account, registered)
       const fieldsFor = (group) => FIELDS.filter((field) => field.group === group)
       const fieldProps = { draft, dirtyKeys, conflicts, disabled: editingDisabled, editField }
        const tabsId = React.useId()
@@ -1168,16 +1110,15 @@ window.__ModuleLoader__.load({
        }, label)
       const readonly = !loading && view && !writable
       const saveVisible = dirtyKeys.length > 0 || loading || readonly || conflicts.length > 0 || Boolean(status)
-      const modeColor = registered === false ? '#ef4444' : connection.color
+      const modeColor = registered === false ? '#ef4444' : '#22c55e'
 
       return h('div', { className: 'antigravity-settings-card', style: { padding: '6px 2px 24px', display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '760px', margin: '0 auto', boxSizing: 'border-box', lineHeight: 1.5 } },
         h('header', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 } },
-            h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Antigravity ACP'),
+            h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Antigravity'),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', opacity: .68 } },
               h(StatusDot, { color: modeColor }),
-              h('span', null, t(registered === false ? '路由未注册' : 'ACP 模式')),
-              h('span', null, '· ' + connection.label)))),
+              h('span', null, t(registered === false ? '路由未注册' : '已就绪'))))),
         h('div', { role: 'region', 'aria-label': t('设置保存操作'), style: { position: 'sticky', top: 0, zIndex: 20, flexShrink: 0, margin: '-6px -6px 0', padding: '6px 0', display: saveVisible ? 'grid' : 'none', gap: '6px', background: 'var(--dsh-surface, Canvas)' } },
           h('div', { style: { display: 'grid', gap: '6px', padding: '10px 14px', borderRadius: '12px', backdropFilter: 'blur(12px)', border: dirtyKeys.length ? '1px solid rgba(59,130,246,.35)' : '1px solid var(--agy-line)', background: dirtyKeys.length ? 'rgba(59,130,246,.12)' : 'color-mix(in srgb, currentColor 6%, transparent)' } },
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
@@ -1241,298 +1182,10 @@ window.__ModuleLoader__.load({
           h(PlainConfigDisclosure, { labels: PLAIN_FIELD_LABELS })))
     }
 
-    /**
-     * 额度药丸：只在当前会话模型属于 antigravity-acp 时出现，位置是
-     * `conversation.input.right`（宿主 InputBar 里它渲染在模型选择器之前，
-     * 即「Provider 选择器左边」）。取数经 Host 的 remote.agyQuota.read。
-     */
-    const PILL_ID = 'antigravity-quota'
-
-    const TRACK = 'rgba(128,128,128,.22)'
-    const CARD = { padding: '10px 12px', borderRadius: '10px', background: 'rgba(128,128,128,.07)' }
     const PANEL = { padding: '12px 14px', borderRadius: '12px', border: '1px solid color-mix(in srgb, currentColor 12%, transparent)', background: 'color-mix(in srgb, currentColor 4%, transparent)' }
     const SUMMARY = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', cursor: 'pointer', listStyle: 'none' }
     const ACTION = { padding: '4px 12px', minHeight: '30px', borderRadius: '8px', border: '1px solid color-mix(in srgb, currentColor 20%, transparent)', background: 'transparent', color: 'inherit', font: 'inherit', fontSize: '12.5px', fontWeight: 500, cursor: 'pointer' }
     const PRIMARY = { ...ACTION, background: '#3b82f6', border: '1px solid #3b82f6', color: '#fff', fontWeight: 500 }
-    // 上游额度池已合并为 Gemini / Claude·GPT 两组；不再预建 Argon 空组，
-    // 未匹配名称的分组仍由 quotaGroups 的 other-* 兜底展示。
-    const GROUPS = [{ key: 'gemini', name: 'Gemini' }, { key: 'claude', name: 'Claude / GPT' }]
-    function groupKey(name) {
-      const text = String(name ?? '').toLowerCase()
-      // 额度池合并后无独立 Argon 组：上游若仍按旧结构返回，并入 Gemini 展示。
-      if (/\bargon\b/.test(text)) return 'gemini'
-      if (/\bgemini\b/.test(text)) return 'gemini'
-      if (/\b(claude|gpt)\b/.test(text)) return 'claude'
-      return undefined
-    }
-    function modelGroup(model) {
-      const id = String(model ?? '').toLowerCase().replace(/^antigravity-/, '')
-      // 额度池合并后无独立 Argon 组，Argon 型号与其他 Gemini 共用 Gemini 组。
-      if (/^gemini-/.test(id)) return 'gemini'
-      if (/^(claude|gpt)-/.test(id)) return 'claude'
-      return undefined
-    }
-    function quotaGroups(data) {
-      const groups = Array.isArray(data?.groups) ? data.groups : []
-      // 池合并后同一 key 只取首个匹配组：同 key 的后续组被静默并入首个（取舍：
-      // 上游已合并为两组，重复 key 只可能是旧结构残留；未识别组名仍由 other-* 兜底）。
-      return GROUPS.map((entry) => {
-        const matched = groups.find((g) => groupKey(g.name) === entry.key)
-        return { ...entry, buckets: matched?.buckets ?? [] }
-      }).concat(groups.filter((g) => !groupKey(g.name)).map((g, i) => ({ ...g, key: 'other-' + i })))
-    }
-    function percentage(bucket) {
-      return Number.isFinite(bucket?.remainingPct) ? Math.max(0, Math.min(100, bucket.remainingPct)) : undefined
-    }
-    function tone(bucket, stale) {
-      const value = percentage(bucket)
-      if (bucket?.disabled || value === undefined) return '#94a3b8'
-      if (value <= 10) return '#ef4444'
-      if (value <= 25) return '#f97316'
-      if (value <= 50 || stale) return '#eab308'
-      return '#22c55e'
-    }
-    function windowName(bucket) {
-      return t(({ '5h': '5 小时', weekly: '每周', '7d': '每周' })[bucket.window] ?? bucket.window ?? bucket.name ?? '额度窗口')
-    }
-    /** 额度窗口短周期在上：5h → 每周 → 未知窗口兜底置后；不修改原数组。 */
-    const WINDOW_ORDER = { '5h': 1, daily: 2, weekly: 3, '7d': 3 }
-    function orderedBuckets(buckets) {
-      return [...buckets].sort((a, b) => (WINDOW_ORDER[a?.window] ?? 99) - (WINDOW_ORDER[b?.window] ?? 99))
-    }
-    function resetCountdown(value) {
-      const seconds = Math.ceil((Date.parse(value) - Date.now()) / 1000)
-      if (!Number.isFinite(seconds)) return t('未提供重置时间')
-      if (seconds <= 0) return t('重置时间已到，待刷新')
-      const minutes = Math.ceil(seconds / 60)
-      if (minutes >= 1440) return t('{days}天 {hours}小时后重置', { days: Math.floor(minutes / 1440), hours: Math.floor(minutes % 1440 / 60) })
-      if (minutes >= 60) return t('{hours}小时 {minutes}分钟后重置', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
-      return t('{minutes}分钟后重置', { minutes })
-    }
-    function remainingBar(bucket, compact, stale, label, compactHeight = 4) {
-      const pct = percentage(bucket)
-      const unknown = pct === undefined || bucket.disabled
-      return h('span', {
-        role: 'progressbar', 'aria-label': label,
-        'aria-valuemin': 0, 'aria-valuemax': 100,
-        ...(unknown ? { 'aria-valuetext': t(bucket.disabled ? '已停用' : '额度未知') } : { 'aria-valuenow': pct }),
-        style: { display: 'block', width: compact ? '34px' : '100%', height: compact ? compactHeight + 'px' : '4px', borderRadius: '99px', overflow: 'hidden', background: TRACK },
-      }, h('span', { style: { display: 'block', height: '100%', width: unknown ? '100%' : pct + '%', opacity: unknown ? .35 : 1, borderRadius: '99px', background: tone(bucket, stale) } }))
-    }
-    function useQuota(readQuota, enabled = true, source, model) {
-      const [data, setData] = React.useState(null)
-      const [refreshing, setRefreshing] = React.useState(false)
-      const version = React.useRef(0)
-      const currentSource = React.useRef(source)
-      const currentModel = React.useRef(model)
-      const manual = React.useRef(false)
-      currentModel.current = model
-      const update = React.useCallback((value) => setData(value), [])
-      const load = React.useCallback((force = false) => {
-        if (!enabled || !readQuota || manual.current) return Promise.resolve()
-        const current = ++version.current
-        manual.current = force
-        if (force) setRefreshing(true)
-        return Promise.resolve().then(() => readQuota(force, source, model)).then(unwrap).then((value) => {
-          if (current === version.current) update(value)
-        }).catch((error) => {
-          if (current === version.current) {
-            const message = error instanceof Error ? error.message : String(error)
-            setData((previous) => previous?.status === 'ok'
-              ? { ...previous, stale: true, staleReason: message }
-              : { status: 'error', groups: [], error: { message } })
-          }
-        }).finally(() => { if (current === version.current) { manual.current = false; setRefreshing(false) } })
-      }, [readQuota, enabled, update, source, model])
-      React.useEffect(() => {
-        currentSource.current = source
-        manual.current = false
-        setData(null)
-        setRefreshing(false)
-        if (!enabled || !readQuota) { setData(null); return undefined }
-        void load(false)
-        const off = readQuota.subscribe?.((value, origin) => {
-          if (origin !== undefined && origin !== source) return
-          if (value?.requestedModel !== undefined && value.requestedModel !== currentModel.current) return
-          if (value === null) {
-            ++version.current; manual.current = false; update(null); setRefreshing(false)
-            void load(false)
-            return
-          }
-          if (manual.current) return
-          ++version.current; update(value); setRefreshing(false)
-        })
-        const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void load(false) }, 15_000)
-        return () => { ++version.current; clearInterval(timer); off?.() }
-      }, [load, enabled, readQuota, update, source, model])
-      return { data: currentSource.current === source ? data : null, refreshing, load }
-    }
-    function CreditsDetails({ credits, pending }) {
-      // 只隐藏「未开启」这一种主动关闭状态；开关已开但 CLI 缺失/不支持/上游无数据
-      // 都是可排查故障，必须显示，不能静默吞掉。
-      if (credits?.error?.code === 'cli-disabled') return null
-      const valid = credits?.status === 'ok' && Number.isSafeInteger(credits.remainingCredits) && credits.remainingCredits >= 0
-      const label = valid ? credits.remainingCredits.toLocaleString() : t(pending ? '正在读取…' : credits?.status === 'error' ? '查询失败' : '未提供')
-      return h('section', { style: { padding: '9px 0', borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }, 'aria-label': t('AI Credits 余额') },
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px' } },
-           h('strong', null, 'AI Credits'),
-           h('strong', { className: valid ? 'agy-usage-number' : undefined, style: { color: credits?.stale ? 'var(--agy-warn-text)' : 'inherit' } }, label)),
-         credits?.planName || credits?.updatedAt ? h('div', { className: 'agy-usage-secondary', style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '3px 10px', marginTop: '3px' } },
-          credits?.planName ? h('span', null, credits.planName) : null,
-          credits?.updatedAt ? h('span', null, t(valid ? '余额更新于 {time}' : '最近查询 {time}', { time: new Date(credits.updatedAt).toLocaleString() })) : null) : null,
-         credits?.stale ? h('p', { role: 'status', style: { margin: '4px 0 0', color: 'var(--agy-warn-text)' } }, t('余额缓存 · {reason}', { reason: t(credits.staleReason ?? '余额刷新失败') })) : null,
-         credits?.error?.message ? h('p', { role: credits.status === 'error' ? 'alert' : 'status', style: { margin: '4px 0 0', overflowWrap: 'anywhere' } }, t(credits.error.message)) : null)
-    }
-    function QuotaDetails({ data, refreshing, load, model, source, onClose }) {
-      const groups = quotaGroups(data)
-      const allBuckets = groups.flatMap((g) => g.buckets ?? [])
-      const worstPill = quotaPillStatus(data, allBuckets)
-      const bannerColor = data?.status === 'error' ? (data.error?.code === 'not-fetched' ? '#94a3b8' : '#ef4444') : data?.stale ? '#eab308' : worstPill.color
-      const headerStyle = onClose
-        ? { position: 'sticky', top: -14, zIndex: 2, margin: '-14px -14px 0', padding: '14px 14px 8px', background: 'var(--dsh-surface, var(--dsw-alias-bg-layer-1, Canvas))', display: 'flex', gap: '8px', alignItems: 'center', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }
-        : { display: 'flex', gap: '8px', alignItems: 'center', paddingBottom: '10px', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }
-       return h('div', { className: 'agy-quota-details', style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0 } },
-        h('div', { style: headerStyle },
-           h('strong', { className: 'agy-usage-heading', style: { flex: 1, minWidth: 0 } }, t('Antigravity · 套餐额度')),
-           data?.plan ? h('span', { style: { padding: '2px 8px', minWidth: 0, maxWidth: '50%', background: 'var(--agy-surface)', borderRadius: '99px' } }, data.plan) : null,
-           onClose ? h('button', { type: 'button', 'aria-label': t('关闭额度详情'), onClick: onClose, style: { ...ACTION, fontSize: 'inherit', padding: '2px 7px', minHeight: '26px', minWidth: '26px', borderColor: 'transparent' } }, '×') : null),
-         data?.stale ? h('p', { role: 'status', style: { margin: '8px 0 0', padding: '8px 10px', borderRadius: '10px', background: 'rgba(234,179,8,.10)', border: '1px solid rgba(234,179,8,.28)', color: 'var(--agy-warn-text)' } }, t('缓存数据 · {reason}', { reason: t(data.staleReason ?? '刷新失败') })) : null,
-         data?.status === 'error' ? h('p', { role: data.error?.code === 'not-fetched' ? 'status' : 'alert', style: { margin: '8px 0 0', padding: '8px 10px', borderRadius: '10px', background: bannerColor + '1a', border: '1px solid ' + bannerColor + '47', color: data.error?.code === 'not-fetched' ? 'inherit' : 'var(--agy-error-text)', overflowWrap: 'anywhere' } }, t(data.error?.message ?? data.error?.text ?? '额度读取失败')) : null,
-        ...groups.map((group) => h('section', { key: group.key, style: { padding: '9px 0', borderBottom: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }, 'aria-label': t('{name}额度', { name: group.name }) },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '7px' } },
-             h('strong', null, group.name),
-             group.key === modelGroup(model) ? h('span', { className: 'agy-usage-secondary', style: { padding: '1px 6px', borderRadius: '99px', background: 'var(--agy-surface-2)', fontWeight: 600, flexShrink: 0 } }, t('当前模型')) : null),
-           group.buckets.length ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(120px, 100%), 1fr))', gap: '8px' } }, ...orderedBuckets(group.buckets).map((bucket, index) => {
-            const pct = percentage(bucket)
-            return h('div', { key: index, style: CARD },
-              h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px', marginBottom: '4px' } },
-               h('span', { style: { fontWeight: 600, minWidth: 0 } }, windowName(bucket)),
-               h('strong', { className: !bucket.disabled && pct !== undefined ? 'agy-usage-number' : undefined, style: { flexShrink: 0 } }, bucket.disabled ? t('已停用') : pct === undefined ? t('未知') : Math.round(pct) + '%')),
-              remainingBar(bucket, false, data?.stale, t('{name} {window}剩余额度', { name: group.name, window: windowName(bucket) })),
-               h('div', { className: 'agy-usage-secondary', title: bucket.disabled ? bucket.description : bucket.resetTime, style: { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginTop: '5px' } }, bucket.disabled ? t(bucket.description ?? '此窗口不可用') : resetCountdown(bucket.resetTime)))
-           })) : h('span', { className: 'agy-usage-secondary' }, t(data ? '未提供额度数据' : '正在读取…')))),
-        CreditsDetails({ credits: data?.credits, pending: !data }),
-        HistoryNoticesDetails({ notices: data?.historyNotices }),
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '10px' } },
-           h('span', { className: 'agy-usage-secondary', style: { flex: 1, minWidth: 0 } }, data?.status === 'ok' && data.updatedAt ? t('更新于 {time}', { time: new Date(data.updatedAt).toLocaleString() }) : t('尚无成功快照')),
-           load ? h('button', { type: 'button', disabled: refreshing, onClick: () => load(true), style: { ...ACTION, fontSize: 'inherit', color: 'inherit' } }, t(refreshing ? '刷新中…' : '刷新额度')) : null))
-    }
-    /** 历史裁剪提示的展示窗口：只提示最近 10 分钟内的裁剪事件（issue #16）。 */
-    const HISTORY_NOTICE_WINDOW_MS = 10 * 60_000
-    function recentHistoryNotices(notices, now = Date.now()) {
-      if (!Array.isArray(notices)) return []
-      return notices.filter((notice) => {
-        const at = notice && typeof notice.at === 'string' ? Date.parse(notice.at) : NaN
-        return Number.isFinite(at) && now - at <= HISTORY_NOTICE_WINDOW_MS
-      })
-    }
-    /** 历史裁剪详情：字节预算裁掉的历史在这里可见，DSH 上下文条不反映被裁部分。 */
-    function HistoryNoticesDetails({ notices }) {
-      const recent = recentHistoryNotices(notices)
-      if (!recent.length) return null
-      return h('section', { style: { padding: '9px 0', borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }, 'aria-label': t('历史裁剪记录') },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '5px' } },
-          h('span', { 'aria-hidden': true, style: { width: '8px', height: '8px', borderRadius: '50%', background: '#eab308' } }),
-           h('strong', null, t('历史已裁剪'))),
-         h('p', { className: 'agy-usage-secondary', style: { margin: '0 0 5px' } }, t('单次 ACP prompt 有字节上限，超限时先裁剪最旧历史；DSH 上下文条不反映被裁剪部分。')),
-        h('div', { style: { display: 'grid', gap: '3px' } }, ...recent.slice(0, 5).map((notice, index) =>
-           h('div', { key: index, className: 'agy-usage-secondary', style: { fontVariantNumeric: 'tabular-nums' } },
-            t('{time} · 省略 {count} 条消息（约 {kb} KB）', { time: new Date(notice.at).toLocaleString(), count: notice.omittedCount, kb: Math.ceil(notice.omittedBytes / 1024) })))))
-    }
-    /** 紧凑余量条与单词状态的交互参考 dsh-subusage；取数仍由本插件负责。 */
-    function quotaPillStatus(data, buckets) {
-      if (!data) return { short: '', icon: '…', color: '#94a3b8' }
-      if (data.error?.code === 'not-fetched') return { short: t('暂无'), icon: '?', color: '#94a3b8' }
-      if (data.status === 'error') return { short: t('失败'), icon: '!', color: '#ef4444', tint: true }
-      if (data.stale) return { short: t('缓存'), icon: '!', color: '#eab308', tint: true }
-      const usable = buckets.filter(bucket => !bucket.disabled && percentage(bucket) !== undefined)
-      if (!usable.length) return { short: t(buckets.some(bucket => bucket.disabled) ? '受限' : '未知'), icon: '?', color: '#94a3b8' }
-      const minimum = Math.min(...usable.map(percentage))
-      if (minimum === 0) return { short: t('已用尽'), color: '#ef4444', tint: true }
-      if (minimum <= 10) return { short: t('紧张'), color: '#ef4444', tint: true }
-      if (minimum <= 25) return { short: t('偏少'), color: '#f97316', tint: true }
-      return { short: '', color: '#22c55e' }
-    }
-    function AgYQuotaPill({ store, readQuota }) {
-      React.useSyncExternalStore(subscribeLocale, resolveLocale, resolveLocale)
-      const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-      const enabled = state?.current?.provider === PROVIDER
-      const model = state?.current?.model
-      const quota = useQuota(readQuota, enabled, state?.current?.provider, model)
-      const [expanded, setExpanded] = React.useState(false)
-      const [position, setPosition] = React.useState(null)
-      const root = React.useRef(null)
-      const button = React.useRef(null)
-       const dialog = React.useRef(null)
-       const dialogId = `agy-quota-${React.useId()}`
-       const closeDetails = () => { setExpanded(false); button.current?.focus?.({ preventScroll: true }) }
-      React.useEffect(() => { setExpanded(false) }, [enabled])
-      React.useLayoutEffect(() => {
-        if (!expanded) { setPosition(null); return undefined }
-        const reposition = () => {
-          if (!button.current?.getBoundingClientRect) return
-          const rect = button.current.getBoundingClientRect()
-          const viewport = document.documentElement.clientWidth
-          const height = window.innerHeight
-           const width = Math.max(1, Math.min(340, viewport - 24))
-          const above = rect.top - 20
-          const below = height - rect.bottom - 20
-          // 弹层用 absolute 锚在药丸自身（right:0 右缘对齐，向输入区左侧展开），不换算
-          // 视口坐标：0.1.51 改成 fixed + 12px 视口钳位后，窄面板里的药丸被整体推离锚点、
-          // 悬到宿主面板外被裁掉（本版回归）。只有右缘对齐真的越过视口左缘、且左缘对齐
-           // 更放得下时翻转成 left:0；两种对齐都真的出界时才在锚点内调整横向偏移。
-          const overflowRightAlign = Math.max(0, 12 - (rect.right - width))
-          const overflowLeftAlign = Math.max(0, rect.left + width - (viewport - 12))
-          const alignLeft = overflowLeftAlign < overflowRightAlign
-           const alignedX = alignLeft ? rect.left : rect.right - width
-           const fits = alignedX >= 0 && alignedX + width <= viewport
-           const horizontal = fits ? (alignLeft ? { left: 0, right: 'auto' } : { right: 0, left: 'auto' })
-             : { left: Math.max(12, Math.min(viewport - width - 12, alignedX)) - rect.left, right: 'auto' }
-          setPosition({ position: 'absolute', width,
-             ...horizontal,
-            ...(above >= Math.min(480, below)
-              ? { bottom: 'calc(100% + 8px)', top: 'auto', maxHeight: Math.max(32, above) }
-              : { top: 'calc(100% + 8px)', bottom: 'auto', maxHeight: Math.max(32, below) }),
-          })
-        }
-        reposition()
-         dialog.current?.focus?.({ preventScroll: true })
-        window.addEventListener('resize', reposition)
-        window.addEventListener('scroll', reposition, true)
-        const outside = (event) => { if (!root.current?.contains(event.target)) setExpanded(false) }
-        document.addEventListener('pointerdown', outside)
-         return () => { document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', reposition); window.removeEventListener('scroll', reposition, true) }
-      }, [expanded])
-      if (!enabled) return null
-      const groups = quotaGroups(quota.data)
-      const family = modelGroup(quota.data?.routeModel ?? model)
-      const group = groups.find((g) => g.key === family)
-      const buckets = orderedBuckets(group?.buckets ?? [])
-      const pillStatus = quotaPillStatus(quota.data, buckets)
-      const notices = recentHistoryNotices(quota.data?.historyNotices)
-      const miniBuckets = buckets.slice(0, 5)
-      const miniHeight = miniBuckets.length <= 1 ? 6 : miniBuckets.length === 2 ? 5 : miniBuckets.length === 3 ? 4 : miniBuckets.length === 4 ? 3 : 2
-      const modeTag = t('ACP')
-      const label = quota.data?.error?.code === 'not-fetched' ? t('暂无额度快照') : quota.data?.status === 'error' ? t('额度读取失败') : !quota.data ? t('正在读取额度') : !group ? t('额度未匹配，请选择具体模型') : !buckets.length ? t('额度未知') : buckets.map((b) => windowName(b) + ' ' + (b.disabled ? t('已停用') : percentage(b) === undefined ? t('额度未知') : t('{pct}% 剩余', { pct: Math.round(percentage(b)) }))).join(' · ')
-      const title = modeTag + ' · ' + String(model ?? t('未选择模型')) + ' · ' + label + (quota.data?.stale ? t(' · 缓存数据') : '')
-        + (notices.length ? t(' · 历史已裁剪') : '')
-       return h('span', { ref: root, className: 'antigravity-usage-pill', 'data-expanded': String(expanded), style: { position: 'relative', display: 'inline-flex', alignItems: 'center' },
-         onKeyDown: (event) => { if (expanded && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeDetails() } },
-         onBlur: (event) => { if (expanded && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false) },
-       },
-         h('button', { ref: button, type: 'button', title, 'aria-label': title, 'aria-expanded': expanded, 'aria-controls': expanded ? dialogId : undefined, 'aria-haspopup': 'dialog', onClick: () => setExpanded((value) => !value),
-           style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: pillStatus.short ? '4px 11px 4px 9px' : '5px 10px', minHeight: '26px', boxSizing: 'border-box', borderRadius: '99px', border: '1px solid ' + (pillStatus.tint ? pillStatus.color + '73' : 'rgba(128,128,128,.3)'), background: pillStatus.tint ? pillStatus.color + '1a' : 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', fontWeight: 600, whiteSpace: 'nowrap', maxWidth: 'min(46vw, 240px)' } },
-          miniBuckets.length ? h('span', { style: { display: 'grid', gap: miniBuckets.length <= 2 ? '3px' : '2px', opacity: quota.data?.stale ? .5 : 1 } }, ...miniBuckets.map((b, i) => h('span', { key: i }, remainingBar(b, true, quota.data?.stale, t('{name} {window}剩余额度', { name: group.name, window: windowName(b) }), miniHeight))))
-            : h('span', { 'aria-hidden': true, style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '16px', borderRadius: '50%', background: pillStatus.color, color: '#fff', fontSize: '11px' } }, pillStatus.icon),
-          notices.length ? h('span', { 'aria-hidden': true, style: { width: '8px', height: '8px', borderRadius: '50%', background: '#eab308', flexShrink: 0 } }) : null,
-          pillStatus.short ? h('span', null, pillStatus.short) : null),
-         expanded ? h('div', { id: dialogId, ref: dialog, className: 'antigravity-quota-popover agy-usage-type', role: 'dialog', tabIndex: -1, 'aria-label': t('Antigravity 额度详情'), style: { zIndex: 50, width: 'min(340px, calc(100vw - 24px))', maxHeight: 'min(70vh, calc(100vh - 72px))', overflowY: 'auto', boxSizing: 'border-box', overflowWrap: 'anywhere', padding: '14px', borderRadius: '14px', background: 'var(--dsh-surface, var(--dsw-alias-bg-layer-1, Canvas))', color: 'var(--dsh-text, var(--dsw-alias-label-primary, CanvasText))', border: '1px solid rgba(128,128,128,.28)', boxShadow: '0 12px 32px rgba(0,0,0,.28)',
-          // 坐标由 useLayoutEffect 给出：absolute 锚在药丸上，右缘对齐向左展开，
-          // 左缘出界时翻转 left:0。首帧未算好时放屏外，避免闪现在错误位置。
-          ...(position ?? { position: 'fixed', left: -9999, top: 0 }) } },
-           QuotaDetails({ ...quota, model, source: state?.current?.provider, onClose: closeDetails })) : null)
-    }
-
     /** 给 promise 加超时：Host 侧异常时界面也要落到可读错误，而不是永远 pending。 */
     function withTimeout(promise, ms, message) {
       let timer
@@ -1542,56 +1195,6 @@ window.__ModuleLoader__.load({
           timer = setTimeout(() => reject(new Error(message)), ms)
         }),
       ]).finally(() => clearTimeout(timer))
-    }
-
-    /** 组装额度读取器：remote.agyQuota 由 Host 注册后才出现，短轮询等待就绪。 */
-    function makeQuotaReader(scope) {
-      const listeners = new Set()
-      const epochs = new Map()
-      const modelsBySource = new Map()
-      const read = async (force, source, model) => {
-        const deadline = Date.now() + 20_000
-        for (;;) {
-          // **只能用 `get()`**：`scope.remote.agyQuota` 这种属性访问在未 inject 的
-          // 命名空间上会由 cordis 直接抛「cannot get property "remote.<ns>" without
-          // inject」，而这正是本药丸的处境（贡献型 remote 由 $mount 挂载、不进 inject）。
-          // 参考实现 dsh-subusage 同样是 `ctx.get("remote.subUsage")`。
-          const service = scope.get('remote.agyQuota')
-          const method = force ? 'refresh' : 'read'
-          if (service && typeof service[method] === 'function') {
-            return await withTimeout(
-              service[method]({
-                ...(source === PROVIDER ? { source: 'acp' } : {}),
-                ...(model ? { model } : {}),
-              }),
-              force ? 60_000 : 5_000,
-              t(force ? '额度拉取超时' : '额度快照读取超时'),
-            )
-          }
-          if (Date.now() >= deadline) {
-            throw new Error(msg('额度服务未就绪（Host 端 remote.agyQuota 未挂载）'))
-          }
-          await new Promise((resolve) => setTimeout(resolve, 500))
-        }
-      }
-      const reader = async (force, source, model) => {
-        if (model) modelsBySource.set(source, model)
-        const requestedModel = model ?? modelsBySource.get(source)
-        const epoch = epochs.get(source) ?? 0
-        const value = unwrap(await read(force, source, requestedModel))
-        if (epoch !== (epochs.get(source) ?? 0)) throw new Error(msg('账户已变化，请重新拉取额度'))
-        for (const listener of listeners) {
-          if (source === undefined) listener(value)
-          else listener(value, source)
-        }
-        return value
-      }
-      reader.subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener) }
-      reader.invalidate = (source) => {
-        epochs.set(source, (epochs.get(source) ?? 0) + 1)
-        for (const listener of listeners) listener(null, source)
-      }
-      return reader
     }
 
     function makeControlReader(scope) {
@@ -1629,79 +1232,25 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 客户端侧的额度 remote 声明。
+     * 客户端侧的贡献型 remote 声明（AI Studio 与 Vertex AI）。
      *
      * **贡献型 remote 必须在客户端显式挂载一次**（`ctx.remote.$mount(...)`），
-     * `remote.agyQuota` 才会成为客户端可查的服务——同宿主上正常工作的
+     * 之后 `ctx.get('remote.<ns>')` 才查得到服务——同宿主上正常工作的
      * `dsh-subusage` 就是这么写的（`ctx.remote.$mount(subUsageRemote)` 之后再
      * `ctx.get("remote.subUsage")`）。只做 Host 侧注册而不挂载，客户端永远查不到服务。
      *
-     * 声明必须与 Host 侧 `AGY_QUOTA_INVOCATIONS` 逐字段一致：id / service / namespace /
+     * 声明必须与 Host 侧对应 remote 逐字段一致：id / service / namespace /
      * method / 参数与结果的 codec（客户端要按同一 codec 编解码）。
      */
-    const AGY_QUOTA_PACKAGE = 'dsh-bundle-antigravity-host'
-    const AGY_QUOTA_SERVICE = 'agyQuota'
+    /** 本客户端包的 Typert remote 包名：所有 descriptor 的 id 前缀。 */
+    const CLIENT_PACKAGE = 'dsh-bundle-antigravity-host'
+    /** AI Studio 贡献型 remote 的服务名（与 Host src/aistudio/remote.ts 一致）。 */
     const AGY_AISTUDIO_SERVICE = 'agyAistudio'
 
+    /** 严格 codec：远端回包按同一 typeSymbol 解析，字段不合法直接抛错。 */
     function strictCodec(typeSymbol, parse) {
       const schema = { parse }
       return { mode: 'strict', typeSymbol, create: () => schema }
-    }
-
-    function parseQuotaRequest(value) {
-      if (value === undefined || value === null) return undefined
-      if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid AgYQuotaRequest')
-      if (value.force !== undefined && typeof value.force !== 'boolean') throw new TypeError('Invalid AgYQuotaRequest.force')
-      if (value.source !== undefined && !['acp', 'proxy'].includes(value.source)) throw new TypeError('Invalid AgYQuotaRequest.source')
-      if (value.model !== undefined && (typeof value.model !== 'string' || !value.model.trim())) throw new TypeError('Invalid AgYQuotaRequest.model')
-      return value
-    }
-
-    function parseQuotaResult(value) {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError('Invalid AgYQuotaResult')
-      if (value.status !== 'ok' && value.status !== 'error') throw new TypeError('Invalid AgYQuotaResult.status')
-      if (!Array.isArray(value.groups)) throw new TypeError('Invalid AgYQuotaResult.groups')
-      return value
-    }
-
-    const AGY_QUOTA_REMOTE = {
-      package: AGY_QUOTA_PACKAGE,
-      descriptors: [
-        ...['read', 'refresh'].map((method) => ({
-          id: `${AGY_QUOTA_PACKAGE}#${AGY_QUOTA_SERVICE}/${method}`,
-          service: AGY_QUOTA_SERVICE,
-          namespace: AGY_QUOTA_SERVICE,
-          method,
-          invocation: { kind: 'direct' },
-          parameters: [
-            {
-              name: 'request',
-              wire: 'request',
-              source: 'json',
-              acceptsUndefined: true,
-              codec: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYQuotaRequest`, parseQuotaRequest),
-            },
-          ],
-          result: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYQuotaResult`, parseQuotaResult),
-        })),
-        ...['account', 'models'].map((method) => ({
-          id: `${AGY_QUOTA_PACKAGE}#${AGY_QUOTA_SERVICE}/${method}`, service: AGY_QUOTA_SERVICE, namespace: AGY_QUOTA_SERVICE, method,
-          invocation: { kind: 'direct' },
-          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true,
-            codec: method === 'models' ? strictCodec(`${AGY_QUOTA_PACKAGE}#AgYQuotaRequest`, parseQuotaRequest)
-              : strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAccountRequest`, (value) => {
-                if (value === undefined) return { action: 'status' }
-                if (!value || typeof value !== 'object' || !['status', 'login', 'warmup', 'cancel'].includes(value.action)) throw new TypeError('Invalid AgYAccountRequest')
-                return value
-              }) }],
-          result: strictCodec(`${AGY_QUOTA_PACKAGE}#${method === 'models' ? 'AgYModelsResult' : 'AgYAccountResult'}`, (value) => {
-            if (!value || typeof value !== 'object') throw new TypeError('Invalid settings result')
-            if (method === 'models' ? !Array.isArray(value.models) || !['ok', 'error'].includes(value.status)
-              : !['idle', 'connecting', 'cancelling', 'connected', 'cancelled', 'error'].includes(value.state) || typeof value.message !== 'string') throw new TypeError('Invalid settings result')
-            return value
-          }),
-        })),
-      ],
     }
 
     // ---- AI Studio remote 解析器（与 Host src/aistudio/remote.ts 逐字段对齐）----
@@ -1762,35 +1311,35 @@ window.__ModuleLoader__.load({
 
     /** AI Studio 设置页控制 remote 声明（service 名 agyAistudio，与 agyQuota 并列合并进同一 $mount）。 */
     const AGY_AISTUDIO_REMOTE = {
-      package: AGY_QUOTA_PACKAGE,
+      package: CLIENT_PACKAGE,
       descriptors: [
         {
-          id: `${AGY_QUOTA_PACKAGE}#${AGY_AISTUDIO_SERVICE}/models`,
+          id: `${CLIENT_PACKAGE}#${AGY_AISTUDIO_SERVICE}/models`,
           service: AGY_AISTUDIO_SERVICE, namespace: AGY_AISTUDIO_SERVICE, method: 'models',
           invocation: { kind: 'direct' },
-          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioModelsRequest`, parseAistudioModelsRequest) }],
-          result: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioModelsResult`, parseAistudioModelsResult),
+          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioModelsRequest`, parseAistudioModelsRequest) }],
+          result: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioModelsResult`, parseAistudioModelsResult),
         },
         {
-          id: `${AGY_QUOTA_PACKAGE}#${AGY_AISTUDIO_SERVICE}/setKey`,
+          id: `${CLIENT_PACKAGE}#${AGY_AISTUDIO_SERVICE}/setKey`,
           service: AGY_AISTUDIO_SERVICE, namespace: AGY_AISTUDIO_SERVICE, method: 'setKey',
           invocation: { kind: 'direct' },
-          parameters: [{ name: 'request', wire: 'request', source: 'json', codec: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioSetKeyRequest`, parseAistudioSetKeyRequest) }],
-          result: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioKeyResult`, parseAistudioKeyResult),
+          parameters: [{ name: 'request', wire: 'request', source: 'json', codec: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioSetKeyRequest`, parseAistudioSetKeyRequest) }],
+          result: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioKeyResult`, parseAistudioKeyResult),
         },
         {
-          id: `${AGY_QUOTA_PACKAGE}#${AGY_AISTUDIO_SERVICE}/keyStatus`,
+          id: `${CLIENT_PACKAGE}#${AGY_AISTUDIO_SERVICE}/keyStatus`,
           service: AGY_AISTUDIO_SERVICE, namespace: AGY_AISTUDIO_SERVICE, method: 'keyStatus',
           invocation: { kind: 'direct' },
-          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioKeyStatusRequest`, parseAistudioKeyStatusRequest) }],
-          result: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioKeyStatusResult`, parseAistudioKeyStatusResult),
+          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioKeyStatusRequest`, parseAistudioKeyStatusRequest) }],
+          result: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioKeyStatusResult`, parseAistudioKeyStatusResult),
         },
         {
-          id: `${AGY_QUOTA_PACKAGE}#${AGY_AISTUDIO_SERVICE}/usage`,
+          id: `${CLIENT_PACKAGE}#${AGY_AISTUDIO_SERVICE}/usage`,
           service: AGY_AISTUDIO_SERVICE, namespace: AGY_AISTUDIO_SERVICE, method: 'usage',
           invocation: { kind: 'direct' },
-          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioUsageRequest`, parseAistudioKeyStatusRequest) }],
-          result: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYAistudioUsageResult`, parseAistudioUsageResult),
+          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioUsageRequest`, parseAistudioKeyStatusRequest) }],
+          result: strictCodec(`${CLIENT_PACKAGE}#AgYAistudioUsageResult`, parseAistudioUsageResult),
         },
       ],
     }
@@ -1809,10 +1358,10 @@ window.__ModuleLoader__.load({
     }
 
     const AGY_VERTEX_MODELS = {
-      id: `${AGY_QUOTA_PACKAGE}#agyVertex/models`,
+      id: `${CLIENT_PACKAGE}#agyVertex/models`,
       service: 'agyVertex', namespace: 'agyVertex', method: 'models',
-      invocation: { kind: 'direct' }, parameters: [{ name: 'scope', wire: 'scope', source: 'json', codec: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYVertexModelsRequest`, parseVertexModelsRequest) }],
-      result: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYVertexModelsResult`, parseVertexModelsResult),
+      invocation: { kind: 'direct' }, parameters: [{ name: 'scope', wire: 'scope', source: 'json', codec: strictCodec(`${CLIENT_PACKAGE}#AgYVertexModelsRequest`, parseVertexModelsRequest) }],
+      result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexModelsResult`, parseVertexModelsResult),
     }
 
     function makeVertexModelsReader(ctx) {
@@ -1838,11 +1387,11 @@ window.__ModuleLoader__.load({
           if (typeof document === 'undefined' || !document.head || !document.createElement) return () => {}
           const style = document.createElement('style')
           style.textContent = [
-             ':where(.antigravity-settings-card,.antigravity-usage-pill,.antigravity-quota-popover){--agy-accent:#3b82f6;--agy-warn-text:#ca8a04;--agy-error-text:#a32020;--agy-line:color-mix(in srgb,currentColor 12%,transparent);--agy-line-strong:color-mix(in srgb,currentColor 20%,transparent);--agy-surface:color-mix(in srgb,currentColor 4%,transparent);--agy-surface-2:color-mix(in srgb,currentColor 7%,transparent);color-scheme:light}',
-             ':where(body[data-ds-dark-theme]:not([data-ds-dark-theme=false]),.dark,[data-theme=dark],[data-color-scheme=dark]) :is(.antigravity-settings-card,.antigravity-quota-popover),:is(.antigravity-settings-card,.antigravity-quota-popover):where(.dark,[data-theme=dark],[data-color-scheme=dark]){--agy-warn-text:#eab308;--agy-error-text:#fca5a5;color-scheme:dark}',
-             '@media (prefers-color-scheme:dark){:where(:root:not(.light,[data-theme=light],[data-color-scheme=light],[data-ds-theme-source=light],[data-ds-dark-theme=false])) :is(.antigravity-settings-card,.antigravity-quota-popover){--agy-warn-text:#eab308;--agy-error-text:#fca5a5;color-scheme:dark}}',
-             ':where(html,body):is(.light,[data-theme=light],[data-color-scheme=light],[data-ds-theme-source=light],[data-ds-dark-theme=false]) :is(.antigravity-settings-card,.antigravity-quota-popover){--agy-warn-text:#ca8a04;--agy-error-text:#a32020;color-scheme:light}',
-            '.antigravity-settings-card select option,.antigravity-quota-popover select option{color:CanvasText;background:Canvas}',
+             ':where(.antigravity-settings-card){--agy-accent:#3b82f6;--agy-warn-text:#ca8a04;--agy-error-text:#a32020;--agy-line:color-mix(in srgb,currentColor 12%,transparent);--agy-line-strong:color-mix(in srgb,currentColor 20%,transparent);--agy-surface:color-mix(in srgb,currentColor 4%,transparent);--agy-surface-2:color-mix(in srgb,currentColor 7%,transparent);color-scheme:light}',
+             ':where(body[data-ds-dark-theme]:not([data-ds-dark-theme=false]),.dark,[data-theme=dark],[data-color-scheme=dark]) :is(.antigravity-settings-card),.antigravity-settings-card:where(.dark,[data-theme=dark],[data-color-scheme=dark]){--agy-warn-text:#eab308;--agy-error-text:#fca5a5;color-scheme:dark}',
+             '@media (prefers-color-scheme:dark){:where(:root:not(.light,[data-theme=light],[data-color-scheme=light],[data-ds-theme-source=light],[data-ds-dark-theme=false])) :is(.antigravity-settings-card){--agy-warn-text:#eab308;--agy-error-text:#fca5a5;color-scheme:dark}}',
+             ':where(html,body):is(.light,[data-theme=light],[data-color-scheme=light],[data-ds-theme-source=light],[data-ds-dark-theme=false]) :is(.antigravity-settings-card){--agy-warn-text:#ca8a04;--agy-error-text:#a32020;color-scheme:light}',
+            '.antigravity-settings-card select option{color:CanvasText;background:Canvas}',
              '.antigravity-settings-card{--agy-text-body:14px;--agy-text-caption:12px;--agy-text-secondary:color-mix(in srgb,currentColor 78%,transparent);font-size:var(--agy-text-body)}',
              '.antigravity-settings-card .agy-section-heading h3{margin:0;font-size:15px;font-weight:650;line-height:1.4}',
              '.antigravity-settings-card .agy-section-heading p,.antigravity-settings-card .agy-field-hint{color:var(--agy-text-secondary);font-size:13px;line-height:1.5;overflow-wrap:anywhere}',
@@ -1861,8 +1410,7 @@ window.__ModuleLoader__.load({
             '.antigravity-settings-card .agy-tab{flex:none;min-height:34px;padding:6px 12px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:8px 8px 0 0;background:transparent;color:inherit;opacity:.68;font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}',
             '.antigravity-settings-card .agy-tab:hover{opacity:.95;background:var(--agy-surface)}',
             '.antigravity-settings-card .agy-tab[aria-selected=true]{opacity:1;font-weight:600;border-bottom-color:var(--agy-accent)}',
-             '.agy-quota-details{min-width:0;overflow-wrap:anywhere}',
-             ':is(.agy-usage-type,.antigravity-usage-pill){--agy-usage-copy-size:13px;--agy-usage-heading-size:15px;--agy-usage-value-size:16px;font-family:inherit;font-size:var(--agy-usage-copy-size);line-height:1.5}',
+             '.agy-usage-type{--agy-usage-copy-size:13px;--agy-usage-heading-size:15px;--agy-usage-value-size:16px;font-family:inherit;font-size:var(--agy-usage-copy-size);line-height:1.5}',
              '.agy-usage-type :is(button,table){font-family:inherit;font-size:inherit;line-height:inherit}',
              '.agy-usage-type .agy-usage-heading,.antigravity-settings-card .agy-usage-type .agy-section-heading h3{font-size:var(--agy-usage-heading-size);font-weight:650;line-height:1.4}',
              '.agy-usage-type .agy-usage-number{font-size:var(--agy-usage-value-size);font-weight:650;font-variant-numeric:tabular-nums}',
@@ -1877,30 +1425,27 @@ window.__ModuleLoader__.load({
             '.antigravity-settings-card .agy-fold summary::-webkit-details-marker{display:none}',
             '.antigravity-settings-card .agy-fold summary::before{content:"▸";font-size:11px;margin-right:6px;display:inline-block;transition:transform .15s ease}',
             '.antigravity-settings-card .agy-fold[open] summary::before{transform:rotate(90deg)}',
-            '.antigravity-usage-pill>button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}',
-             ':is(.antigravity-usage-pill,.antigravity-settings-card) :is(button,input,select,textarea,summary,a):focus-visible{outline:2px solid var(--agy-accent);outline-offset:2px}',
-             '.antigravity-settings-card .agy-tab:focus-visible,.antigravity-quota-popover:focus-visible{outline:2px solid var(--agy-accent);outline-offset:-2px}',
+             '.antigravity-settings-card :is(button,input,select,textarea,summary,a):focus-visible{outline:2px solid var(--agy-accent);outline-offset:2px}',
+             '.antigravity-settings-card .agy-tab:focus-visible{outline:2px solid var(--agy-accent);outline-offset:-2px}',
              '@media (prefers-reduced-motion:reduce){.antigravity-settings-card .agy-switch,.antigravity-settings-card .agy-switch::after,.antigravity-settings-card .agy-fold summary::before{transition:none}}',
             '.antigravity-settings-card button:disabled{cursor:not-allowed;opacity:.45}',
-            'html[data-dsh-go-island][data-dsh-go-island-form="panel"] .antigravity-quota-popover{position:static!important;top:auto!important;bottom:auto!important;left:auto!important;right:auto!important;width:100%!important;max-height:none!important;overflow:visible!important;margin-top:8px;box-shadow:none!important;background:transparent!important;border-color:rgba(128,128,128,.2)!important}',
           ].join('')
           document.head.appendChild(style)
           return () => style.remove()
         }, 'antigravity: scoped control styles')
-        const readQuota = makeQuotaReader(ctx)
         const control = makeControlReader(ctx)
         const aistudioControl = makeAistudioControlReader(ctx)
         const readVertexModels = makeVertexModelsReader(ctx)
         // 挂载本包贡献的 remote（幂等，随 fiber 一起 dispose）。挂载失败不影响其它卡片：
-        // 药丸会自行超时并显示「额度服务未就绪」的原因。
+        // 设置页的目录 / key 操作会自行超时并给出可读原因。
         try {
           const mounted = ctx.remote.$mount({
-            package: AGY_QUOTA_PACKAGE,
-            descriptors: [...AGY_QUOTA_REMOTE.descriptors, ...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS],
+            package: CLIENT_PACKAGE,
+            descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS],
           })
-          ctx.effect(() => mounted, 'antigravity-acp: mount quota remote')
+          ctx.effect(() => mounted, 'antigravity-acp: mount remote')
         } catch (error) {
-          console.error('[dsh-bundle-antigravity-host] 额度 remote 客户端挂载失败:', error)
+          console.error('[dsh-bundle-antigravity-host] remote 客户端挂载失败:', error)
         }
         ctx.effect(
           () =>
@@ -1910,43 +1455,14 @@ window.__ModuleLoader__.load({
                   name: 'settings.section',
                   id: 'antigravity-acp',
                   order: 42,
-                  label: () => 'Antigravity ACP',
-                  inject: () => ({ remote: ctx.remote, control, readQuota, aistudioControl, readVertexModels }),
+                  label: () => 'Antigravity',
+                  inject: () => ({ remote: ctx.remote, control, aistudioControl, readVertexModels }),
                 },
                 AntigravitySettingsCard,
               ),
             ),
           'antigravity-acp: settings section',
         )
-        // 额度药丸：紧邻模型选择器左侧（宿主把 conversation.input.right 渲染在
-        // conversation.input.model 之前）。modelDirectories 是会话模型目录服务。
-        //
-        // 注意：这里**不能**把 `remote.agyQuota` 写进 inject。贡献型 remote 的客户端
-        // 服务要等 `ctx.remote.$mount(...)`（见 apply 里那段）完成后才存在，写进 inject
-        // 会让整个注册回调一直等待 —— 表现为**药丸彻底消失**（2026-10-17 实测踩过）。
-        // 正确做法是照常注册 slot，由读取器短轮询等服务出现。
-        ctx.inject(['slots', 'modelDirectories'], (scope) => {
-          // 读取器按 scope 建一次：药丸的取数 effect 依赖 readQuota 的身份，若每次
-          // inject 都新建函数，身份变化会让 effect 反复重跑、重复触发 Host 侧 CLI 取数。
-          scope.effect(
-            () =>
-              scope.slots.inject('conversation.input.right', () =>
-                scope.slots.register(
-                  {
-                    name: 'conversation.input.right',
-                    id: PILL_ID,
-                    order: 1002,
-                    inject: (sessionId) => ({
-                      store: scope.modelDirectories.directoryFor(sessionId).store,
-                      readQuota,
-                    }),
-                  },
-                  AgYQuotaPill,
-                ),
-              ),
-            'antigravity-acp: quota pill',
-          )
-        })
       },
     }
   },

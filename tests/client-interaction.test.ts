@@ -24,14 +24,9 @@ afterEach(async () => {
 })
 
 /** Real React hooks and rerenders; only the DSH loader/transport and browser timers are substituted. */
-type SharedQuotaReader = ((force: boolean, source?: string) => Promise<unknown>) & {
-  observeProxyAccount(snapshot: { phase: string; revision: number }): void
-  observeMode(source: string): void
-}
-function loadCard(quotaRead?: () => Promise<unknown>, viewportWidth = 1200, locale?: { getSnapshot(): { active: string }; subscribe(listener: () => void): () => void }) {
+function loadCard(viewportWidth = 1200, locale?: { getSnapshot(): { active: string }; subscribe(listener: () => void): () => void }) {
   let registration: { factory(require: (id: string) => unknown): { apply(ctx: unknown): void } } | undefined
   const components = new Map<string, React.ComponentType<Record<string, unknown>>>()
-  const injections = new Map<string, () => Record<string, unknown>>()
   const intervals = new Map<number, { callback: () => void; delay: number }>()
   let timerId = 0
   runInNewContext(buildClientSource(), {
@@ -46,9 +41,8 @@ function loadCard(quotaRead?: () => Promise<unknown>, viewportWidth = 1200, loca
   })
   const slots = {
     inject: (_name: string, callback: () => void) => { callback(); return () => {} },
-    register: (row: { id: string; inject?: () => Record<string, unknown> }, component: React.ComponentType<Record<string, unknown>>) => {
+    register: (row: { id: string }, component: React.ComponentType<Record<string, unknown>>) => {
       components.set(row.id, component)
-      if (row.inject) injections.set(row.id, row.inject)
       return () => {}
     },
   }
@@ -56,13 +50,13 @@ function loadCard(quotaRead?: () => Promise<unknown>, viewportWidth = 1200, loca
     slots,
     locale,
     remote: { $mount: () => () => {} },
-    get: (name: string) => name === 'remote.agyQuota' ? { read: quotaRead, refresh: quotaRead } : undefined,
+    // 设置页的目录 / 账户读取器仍按服务名短轮询等待 Host 挂载。
+    get: (name: string) => name === 'remote.agyQuota' ? { models: async () => ({ status: 'ok', models: [] }) } : undefined,
     effect: (callback: () => unknown) => callback(),
     inject: (_names: string[], callback: (scope: unknown) => void) => callback(ctx),
   }
   registration!.factory(() => React).apply(ctx)
-  return { Card: components.get('antigravity-acp')!, Pill: components.get('antigravity-quota')!, intervals,
-    reader: injections.get('antigravity-acp')!().readQuota as SharedQuotaReader }
+  return { Card: components.get('antigravity-acp')!, intervals }
 }
 
 function transport(initial = document()) {
@@ -83,46 +77,12 @@ function transport(initial = document()) {
   }
 }
 
-async function mount(remote: unknown, control?: unknown, proxyControl?: unknown, readQuota?: unknown, aistudioControl?: unknown, readVertexModels?: unknown) {
+async function mount(remote: unknown, control?: unknown, aistudioControl?: unknown, readVertexModels?: unknown) {
   const { Card, intervals } = loadCard()
   let renderer!: ReactTestRenderer
-  await act(async () => { renderer = create(React.createElement(Card, { remote, control, proxyControl, readQuota, aistudioControl, readVertexModels })) })
+  await act(async () => { renderer = create(React.createElement(Card, { remote, control, aistudioControl, readVertexModels })) })
   renderers.push(renderer)
   return { renderer, intervals }
-}
-
-async function mountPill(readQuota: unknown) {
-  const { Pill } = loadCard()
-  const modelSnapshot = { current: { provider: 'antigravity-acp', model: 'gemini-flash' } }
-  const store = {
-    subscribe: () => () => {},
-    getSnapshot: () => modelSnapshot,
-  }
-  let renderer!: ReactTestRenderer
-  await act(async () => { renderer = create(React.createElement(Pill, { store, readQuota })) })
-  renderers.push(renderer)
-  return renderer
-}
-
-/** 带真实几何的药丸挂载：按钮 ref 注入 getBoundingClientRect，驱动 useLayoutEffect 定位。
- *  快照必须是稳定引用：useSyncExternalStore 每次返回新对象会触发无限重渲染。 */
-async function mountPillWithRect(rect: { left: number; right: number; top: number; bottom: number }, options: { viewportWidth?: number; buttonFocus?: () => void; dialogFocus?: () => void } = {}) {
-  const { Pill } = loadCard(undefined, options.viewportWidth)
-  const snapshot = { current: { provider: 'antigravity-acp', model: 'gemini-flash' } }
-  const store = { subscribe: () => () => {}, getSnapshot: () => snapshot }
-  const readQuota = async () => ({ status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 95 }] }] })
-  let renderer!: ReactTestRenderer
-  await act(async () => {
-    renderer = create(React.createElement(Pill, { store, readQuota }), {
-      createNodeMock: (element) =>
-        element.type === 'button' && (element.props as Record<string, unknown>)['aria-haspopup'] === 'dialog'
-          ? { getBoundingClientRect: () => rect, focus: options.buttonFocus ?? (() => {}) }
-          : (element.props as Record<string, unknown>).role === 'dialog' ? { focus: options.dialogFocus ?? (() => {}) } : null,
-    })
-  })
-  renderers.push(renderer)
-  await act(async () => { await renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
-  return renderer
 }
 
 function button(renderer: ReactTestRenderer, label: string): ReactTestInstance {
@@ -140,7 +100,7 @@ function oauthLinks(renderer: ReactTestRenderer): ReactTestInstance[] {
   return renderer.root.findAllByType('a').filter(node => node.props.href?.startsWith('https://accounts.google.com/'))
 }
 
-it('设置与额度药丸跟随 DSH 语言，不因浏览器语言或界面切换丢失草稿', async () => {
+it('设置卡片跟随 DSH 语言，不因浏览器语言或界面切换丢失草稿', async () => {
   let snapshot = { active: 'zh' }
   const listeners = new Set<() => void>()
   const locale = {
@@ -148,208 +108,29 @@ it('设置与额度药丸跟随 DSH 语言，不因浏览器语言或界面切�
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
   }
   const changeLocale = (active: string) => { snapshot = { active }; for (const listener of listeners) listener() }
-  const { Card, Pill } = loadCard(undefined, 1200, locale)
+  const { Card } = loadCard(1200, locale)
   const { remote, mutate } = transport(document({ modelOverrides: { 'gemini-4-hydrogen': { effort: 'medium' } } }))
-  const modelSnapshot = { current: { provider: 'antigravity-acp', model: 'gemini-4-hydrogen' } }
-  const store = { subscribe: () => () => {}, getSnapshot: () => modelSnapshot }
   let card!: ReactTestRenderer
-  let pill!: ReactTestRenderer
-  await act(async () => {
-    card = create(React.createElement(Card, { remote }))
-    pill = create(React.createElement(Pill, { store }))
-  })
-  renderers.push(card, pill)
+  await act(async () => { card = create(React.createElement(Card, { remote })) })
+  renderers.push(card)
   const effort = () => modelControl(card, 'effort', 'gemini-4-hydrogen')
   const labels = () => effort().findAllByType('option').map(option => option.children.join(''))
   expect(labels().slice(1)).toEqual(['低', '中', '高'])
-  const pillTitle = () => pill.root.findByProps({ 'aria-haspopup': 'dialog' }).props.title
-  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · 正在读取额度')
   await act(async () => { effort().props.onChange({ target: { value: 'high' } }) })
   await act(async () => changeLocale('en'))
   expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
   expect(effort().props.value).toBe('high')
-  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · Reading quota')
   await act(async () => changeLocale('ja'))
   expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
   await act(async () => changeLocale('zh'))
   expect(labels().slice(1)).toEqual(['低', '中', '高'])
   expect(effort().props.value).toBe('high')
-  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · 正在读取额度')
   expect(mutate).not.toHaveBeenCalled()
-  await act(async () => { card.unmount(); pill.unmount() })
+  await act(async () => { card.unmount() })
   expect(listeners.size).toBe(0)
   renderers.splice(renderers.indexOf(card), 1)
-  renderers.splice(renderers.indexOf(pill), 1)
 })
 
-it('设置与额度药丸跟随 DSH 语言，不因浏览器语言或界面切换丢失草稿', async () => {
-  let snapshot = { active: 'zh' }
-  const listeners = new Set<() => void>()
-  const locale = {
-    getSnapshot: () => snapshot,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-  }
-  const changeLocale = (active: string) => { snapshot = { active }; for (const listener of listeners) listener() }
-  const { Card, Pill } = loadCard(undefined, 1200, locale)
-  const { remote, mutate } = transport(document({ modelOverrides: { 'gemini-4-hydrogen': { effort: 'medium' } } }))
-  const modelSnapshot = { current: { provider: 'antigravity-acp', model: 'gemini-4-hydrogen' } }
-  const store = { subscribe: () => () => {}, getSnapshot: () => modelSnapshot }
-  let card!: ReactTestRenderer
-  let pill!: ReactTestRenderer
-  await act(async () => {
-    card = create(React.createElement(Card, { remote }))
-    pill = create(React.createElement(Pill, { store }))
-  })
-  renderers.push(card, pill)
-  const effort = () => modelControl(card, 'effort', 'gemini-4-hydrogen')
-  const labels = () => effort().findAllByType('option').map(option => option.children.join(''))
-  expect(labels().slice(1)).toEqual(['低', '中', '高'])
-  const pillTitle = () => pill.root.findByProps({ 'aria-haspopup': 'dialog' }).props.title
-  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · 正在读取额度')
-  await act(async () => { effort().props.onChange({ target: { value: 'high' } }) })
-  await act(async () => changeLocale('en'))
-  expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
-  expect(effort().props.value).toBe('high')
-  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · Reading quota')
-  await act(async () => changeLocale('ja'))
-  expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
-  await act(async () => changeLocale('zh'))
-  expect(labels().slice(1)).toEqual(['低', '中', '高'])
-  expect(effort().props.value).toBe('high')
-  expect(pillTitle()).toBe('ACP · gemini-4-hydrogen · 正在读取额度')
-  expect(mutate).not.toHaveBeenCalled()
-  await act(async () => { card.unmount(); pill.unmount() })
-  expect(listeners.size).toBe(0)
-  renderers.splice(renderers.indexOf(card), 1)
-  renderers.splice(renderers.indexOf(pill), 1)
-})
-
-describe('quota pill with real React state and effects', () => {
-  it('共享额度读取器通知自身时也结束刷新，可再次手动刷新', async () => {
-    const listeners = new Set<(value: unknown, source: unknown) => void>()
-    const snapshot = { status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 82 }] }] }
-    const readQuota = Object.assign(vi.fn(async (_force: boolean, source: unknown) => {
-      for (const listener of listeners) listener(snapshot, source)
-      return snapshot
-    }), { subscribe: (listener: (value: unknown, source: unknown) => void) => { listeners.add(listener); return () => listeners.delete(listener) } })
-    const renderer = await mountPill(readQuota)
-    await act(async () => { await renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
-    expect(button(renderer, '刷新额度').props.disabled).toBe(false)
-    await act(async () => { await button(renderer, '刷新额度').props.onClick() })
-    expect(readQuota).toHaveBeenCalledTimes(2)
-    expect(button(renderer, '刷新额度').props.disabled).toBe(false)
-    await act(async () => { renderer.root.findByProps({ 'aria-label': '关闭额度详情' }).props.onClick() })
-    expect(renderer.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
-  })
-
-  it('跨家族官方映射使用实际路由模型的额度组', async () => {
-    const renderer = await mountPill(async () => ({
-      status: 'ok', requestedModel: 'gemini-flash', routeModel: 'claude-opus-5-5-low',
-      groups: [
-        { name: 'Gemini', buckets: [{ window: '5h', remainingPct: 81 }] },
-        { name: 'Claude and GPT models', buckets: [{ window: '5h', remainingPct: 42 }] },
-      ],
-    }))
-    expect(renderer.root.findByProps({ role: 'progressbar' }).props['aria-valuenow']).toBe(42)
-  })
-
-  it('近期历史裁剪在药丸警示并可在详情查看，过期事件不提示（issue #16）', async () => {
-    const fresh = { at: new Date().toISOString(), omittedCount: 3, omittedBytes: 90_000, totalBytes: 170_000 }
-    const renderer = await mountPill(async () => ({
-      status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 82 }] }],
-      historyNotices: [fresh],
-    }))
-    expect(renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props['aria-label']).toContain('历史已裁剪')
-    await act(async () => { await renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
-    expect(renderedText(renderer)).toContain('省略 3 条消息')
-    expect(renderedText(renderer)).toContain('DSH 上下文条不反映被裁剪部分')
-  })
-
-  it('超过展示窗口的裁剪事件不再警示（issue #16）', async () => {
-    const stale = { at: new Date(Date.now() - 60 * 60_000).toISOString(), omittedCount: 3, omittedBytes: 90_000, totalBytes: 170_000 }
-    const renderer = await mountPill(async () => ({
-      status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 82 }] }],
-      historyNotices: [stale],
-    }))
-    expect(renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props['aria-label']).not.toContain('历史已裁剪')
-  })
-
-  it('失败信封转成可读错误，不把异常抛出组件', async () => {
-    const renderer = await mountPill(async () => ({ ok: false, error: { message: 'remote denied' } }))
-    expect(renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props['aria-label']).toContain('额度读取失败')
-    await act(async () => { await renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
-    expect(renderedText(renderer)).toContain('remote denied')
-  })
-
-  it('展开的弹层 absolute 锚在药丸上：右缘对齐、向上展开，不做视口坐标钳位（0.1.51 遮挡回归）', async () => {
-    // loadCard 视口 1200×800；按钮位于底部输入栏（top 744）。右对齐左端 660 ≥ 12 无溢出。
-    const renderer = await mountPillWithRect({ left: 900, right: 1000, top: 744, bottom: 770 })
-    const popover = renderer.root.findByProps({ role: 'dialog' })
-    expect(popover.props.style).toMatchObject({
-      position: 'absolute', right: 0, left: 'auto',
-      bottom: 'calc(100% + 8px)', top: 'auto', width: 340,
-    })
-    // 关闭后重开不叠加坐标状态，仍是同一锚定。
-    await act(async () => { await renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
-    expect(renderer.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
-    await act(async () => { await renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
-    expect(renderer.root.findByProps({ role: 'dialog' }).props.style).toMatchObject({ position: 'absolute', right: 0 })
-  })
-
-  it('右缘对齐越过视口左缘且左对齐更放得下时翻转 left:0', async () => {
-    // 按钮 left:10 right:110：右对齐左端 -230（溢出 242），左对齐右端 350（无溢出）→ left:0。
-    const renderer = await mountPillWithRect({ left: 10, right: 110, top: 744, bottom: 770 })
-    expect(renderer.root.findByProps({ role: 'dialog' }).props.style).toMatchObject({
-      position: 'absolute', left: 0, right: 'auto', bottom: 'calc(100% + 8px)',
-    })
-  })
-
-  it('顶部药丸下方空间更宽裕时向下展开', async () => {
-    const renderer = await mountPillWithRect({ left: 900, right: 1000, top: 30, bottom: 56 })
-    expect(renderer.root.findByProps({ role: 'dialog' }).props.style).toMatchObject({
-      position: 'absolute', right: 0, top: 'calc(100% + 8px)', bottom: 'auto',
-    })
-  })
-
-  it('窄屏两边都装不下时，额度弹层留在视口内；Escape 返回药丸', async () => {
-    const buttonFocus = vi.fn()
-    const dialogFocus = vi.fn()
-    const renderer = await mountPillWithRect({ left: 128, right: 192, top: 620, bottom: 648 }, { viewportWidth: 320, buttonFocus, dialogFocus })
-    const dialog = renderer.root.findByProps({ role: 'dialog' })
-    const trigger = renderer.root.findByProps({ 'aria-haspopup': 'dialog' })
-    expect(dialog.props.style).toMatchObject({ position: 'absolute', left: -116, width: 296 })
-    expect(trigger.props['aria-controls']).toBe(dialog.props.id)
-    expect(dialogFocus).toHaveBeenCalledWith({ preventScroll: true })
-    const preventDefault = vi.fn(), stopPropagation = vi.fn()
-    await act(async () => { renderer.root.findByProps({ className: 'antigravity-usage-pill' }).props.onKeyDown({ key: 'Escape', preventDefault, stopPropagation }) })
-    expect(preventDefault).toHaveBeenCalledOnce()
-    expect(stopPropagation).toHaveBeenCalledOnce()
-    expect(buttonFocus).toHaveBeenCalledWith({ preventScroll: true })
-    expect(renderer.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
-  })
-
-  it('刷新异常保留成功快照并标缓存，后续成功清除缓存标记', async () => {
-    let fail = false
-    const snapshot = { status: 'ok', updatedAt: '2026-10-25T00:00:00Z', groups: [
-      { name: 'Gemini Models', buckets: [{ window: '5h', remainingPct: 82 }] },
-    ] }
-    const readQuota = vi.fn(async () => {
-      if (fail) throw new Error('refresh timeout')
-      return snapshot
-    })
-    const renderer = await mountPill(readQuota)
-    await act(async () => { await renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
-    expect(renderedText(renderer)).toContain('82')
-    fail = true
-    await act(async () => { await button(renderer, '刷新额度').props.onClick() })
-    expect(renderedText(renderer)).toContain('缓存数据 · Error: refresh timeout')
-    expect(renderedText(renderer)).toContain('82')
-    fail = false
-    await act(async () => { await button(renderer, '刷新额度').props.onClick() })
-    expect(renderedText(renderer)).not.toContain('缓存数据')
-    expect(renderedText(renderer)).toContain('82')
-  })
-})
 
 describe('settings card with real React state and effects', () => {
   it('页签支持方向键、首尾跳转及与面板互相标注', async () => {
@@ -460,7 +241,6 @@ describe('settings card with real React state and effects', () => {
     // 普通配置一个都不该变成输入框（否则保存必然被宿主拒绝）。
     for (const key of plainFields) expect(renderer.root.findAllByProps({ name: key })).toHaveLength(0)
     expect(renderedText(renderer)).toContain('普通配置（并发 / 二进制 / 超时）')
-    expect(renderedText(renderer)).toContain('maxConcurrentSessions')
     await act(async () => {
       for (const input of inputs) input.props.onChange({ target: input.props.type === 'checkbox'
         ? { checked: !input.props.checked }
@@ -928,10 +708,10 @@ describe('settings card with real React state and effects', () => {
     const service = transport({ writable: true, namespaces: [] })
     const { renderer } = await mount(service.remote)
     expect(fieldInput(renderer, 'proxyUrl').props.disabled).toBe(true)
-    expect(renderedText(renderer)).toContain('尚未提供 Antigravity ACP 的可编辑设置')
+    expect(renderedText(renderer)).toContain('尚未提供 Antigravity 的可编辑设置')
     await act(async () => { service.change(document({ proxyUrl: 'http://restored:7890' })) })
     expect(fieldInput(renderer, 'proxyUrl').props.disabled).toBe(false)
-    expect(renderedText(renderer)).not.toContain('尚未提供 Antigravity ACP 的可编辑设置')
+    expect(renderedText(renderer)).not.toContain('尚未提供 Antigravity 的可编辑设置')
   })
 
   it('respects read-only settings instead of offering a save that will fail', async () => {
@@ -1092,7 +872,7 @@ describe('settings card with real React state and effects', () => {
       if (method === 'setKey') { changed = true; return { status: 'ok' } }
       return { status: 'unconfigured' }
     })
-    const { renderer } = await mount(service.remote, undefined, undefined, undefined, control)
+    const { renderer } = await mount(service.remote, undefined, control)
     await act(async () => { button(renderer, 'AI Studio').props.onClick() })
     const current = () => JSON.stringify(renderer.toJSON())
     expect(current()).toContain('Old model')
@@ -1123,7 +903,7 @@ describe('settings card with real React state and effects', () => {
       if (method === 'setKey') return { status: 'ok' }
       return undefined
     })
-    const { renderer } = await mount(service.remote, control, undefined, undefined, aistudioControl)
+    const { renderer } = await mount(service.remote, control, aistudioControl)
     await act(async () => { await button(renderer, 'AI Studio').props.onClick() })
     await act(async () => {})
     // 独立模型表：aistudio- 目录行在场，显示名覆盖生效。
@@ -1147,7 +927,7 @@ describe('settings card with real React state and effects', () => {
     const aistudio = vi.fn(async (method: string) => method === 'models' ? { status: 'ok', models: [
       { id: ai, name: 'Hydrogen', inputModalities: ['text'], compat: { wireModel: 'gemini-4-hydrogen', protocolMaxOutputTokens: 32000 } },
     ] } : { status: 'ok', configured: true })
-    const { renderer } = await mount(service.remote, controlWith(), undefined, undefined, aistudio)
+    const { renderer } = await mount(service.remote, controlWith(), aistudio)
     await act(async () => { button(renderer, 'AI Studio').props.onClick() })
     const field = (name: string, id: string) => renderer.root.find(node => typeof node.type === 'string' && node.props.name === `model-${name}-${id}`)
     expect(renderedText(renderer)).toContain('Google GenerateContent')
@@ -1205,7 +985,7 @@ describe('settings card with real React state and effects', () => {
       } }))
     const aistudioControl = async (method: string) => method === 'models' ? { status: 'ok', models } : { status: 'unconfigured' }
     const control = async (method: string) => method === 'models' ? { status: 'ok', models } : { generationMode: { requested: route === 'proxy' ? 'proxy' : 'acp' } }
-    const { renderer } = await mount(service.remote, control, undefined, undefined, aistudioControl)
+    const { renderer } = await mount(service.remote, control, aistudioControl)
     const page = renderer.root.findByProps({ id: button(renderer, route === 'aistudio' ? 'AI Studio' : route === 'vertex' ? 'Vertex AI' : '模型').props['aria-controls'] })
     const toggles = () => page.findAllByType('input').filter(node => String(node.props.name).startsWith('model-enabled-'))
     expect(toggles().slice(0, 2).map(node => node.props.name)).toEqual([`model-enabled-${prefix + manual}`, `model-enabled-${prefix + fresh}`])
@@ -1277,7 +1057,7 @@ describe('settings card with real React state and effects', () => {
     const read = vi.fn().mockReturnValue(pending.promise)
       .mockResolvedValueOnce({ status: 'error', message: 'AUTH: test ADC unavailable' })
       .mockResolvedValueOnce({ status: 'ok', ids: [] })
-    const { renderer } = await mount(service.remote, undefined, undefined, undefined, undefined, read)
+    const { renderer } = await mount(service.remote, undefined, undefined, read)
     await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
     expect(read).not.toHaveBeenCalled()
     expect(fieldInput(renderer, 'vertexLocation').props.value).toBe('')
@@ -1304,7 +1084,7 @@ describe('settings card with real React state and effects', () => {
     const service = transport(document(initial))
     const old = deferred<unknown>()
     const read = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue({ status: 'ok', ids: ['gemini-fresh'] })
-    const { renderer } = await mount(service.remote, undefined, undefined, undefined, undefined, read)
+    const { renderer } = await mount(service.remote, undefined, undefined, read)
     await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
     await act(async () => { void button(renderer, '拉取模型').props.onClick() })
     await act(async () => { fieldInput(renderer, 'vertexLocation').props.onChange({ target: { value: 'us-central1' } }) })
@@ -1336,7 +1116,7 @@ describe('settings card with real React state and effects', () => {
       }
       return method === 'keyStatus' ? { status: 'ok', configured: true, writable: true } : { status: 'ok', models: [] }
     })
-    const { renderer } = await mount(settings.remote, undefined, undefined, undefined, control)
+    const { renderer } = await mount(settings.remote, undefined, control)
     expect(reads).toBe(0)
     await act(async () => { await button(renderer, 'AI Studio').props.onClick() })
     const current = () => JSON.stringify(renderer.toJSON())
@@ -1358,7 +1138,7 @@ describe('settings card with real React state and effects', () => {
       if (method === 'models') return changed ? { status: 'ok', models: [{ id: 'aistudio-gemini-4-new', name: 'Fresh model' }] } : oldModels.promise
       return { status: 'unconfigured' }
     })
-    const { renderer } = await mount(settings.remote, undefined, undefined, undefined, control)
+    const { renderer } = await mount(settings.remote, undefined, control)
     await act(async () => { button(renderer, 'AI Studio').props.onClick() })
     expect(control.mock.calls.some(([method]) => method === 'models')).toBe(true)
     const reads = control.mock.calls.length
@@ -1388,7 +1168,7 @@ describe('settings card with real React state and effects', () => {
       if (method === 'keyStatus') return { status: 'ok', configured: true, writable: true }
       return { status: 'ok' }
     })
-    const { renderer } = await mount(service.remote, control, undefined, undefined, aistudioControl)
+    const { renderer } = await mount(service.remote, control, aistudioControl)
     await act(async () => { await button(renderer, 'AI Studio').props.onClick() })
     await act(async () => {})
     const toggles = renderer.root.findAllByProps({ type: 'checkbox' }).filter(node => String(node.props.name).startsWith('model-enabled-aistudio-'))
