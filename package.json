@@ -1,6 +1,6 @@
 {
   "name": "dsh-google-one",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "description": "Google Antigravity ACP, AI Studio, Vertex AI, and optional Colab tools for DeepSeek Harness.",
   "displayName": "Antigravity ACP",
   "keywords": [

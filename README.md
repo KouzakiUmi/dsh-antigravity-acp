@@ -18,7 +18,7 @@
 
 > **ACP 与代理模式已移除**
 >
-> 0.2.0 起本包不再包含 ACP 模式与代理模式：官方 `agy` 进程、私有 loopback MCP 工具桥、OAuth 反代直连、编排（planner → executor）、附属功能模块与额度药丸均已删除，Host 行只投影设置总线，不注册生成路由、不 spawn 任何进程。
+> 0.1.0 起本包不再包含 ACP 模式与代理模式：官方 `agy` 进程、私有 loopback MCP 工具桥、OAuth 反代直连、编排（planner → executor）、附属功能模块与额度药丸均已删除，Host 行只投影设置总线，不注册生成路由、不 spawn 任何进程。
 >
 > 移除原因是 Google 现行政策把消费级账号（Free / Pro / Ultra）经第三方客户端或反代调用 Antigravity / agy 列为违规：
 >
@@ -27,7 +27,7 @@
 >
 > 现在只剩三条标准 API 路由：**AI Studio**（Gemini API key 直连）、**Vertex AI**（Google ADC 或服务账号密钥文件）、**Google Colab**（工具组件，默认关闭）。
 
-> **0.2.0 · Vertex 服务账号密钥与请求头**：Vertex 生成请求补 `x-goog-user-project` 头，凭据新增 `vertexServiceAccountKey` 服务账号密钥文件路径。[完整更新记录](docs/changelog.md#020--2026-11-29)
+> **0.1.0 · Vertex 服务账号密钥与请求头**：Vertex 生成请求补 `x-goog-user-project` 头，凭据新增 `vertexServiceAccountKey` 服务账号密钥文件路径。[完整更新记录](docs/changelog.md#010--2026-11-30)
 
 ## 快速开始
 

@@ -2,9 +2,9 @@
 
 [返回主页](../README.md) · [配置](configuration.md) · [更新记录](changelog.md) · [开发与验证](development.md)
 
-本文对应 `dsh-google-one` **0.2.0**。类型与测试的开发基准是 DSH Core `0.2.3-alpha.3`、Cordis `4.2.0-alpha.2`（DSH NEXT 2.0.25-next 内置）；运行期 peer 接受 `0.2.2-rc.1 / rc.2`、`0.2.2-rc.5` 起的 `0.2.2` 发布线与 `0.2.3-alpha.3` 起的 `0.2.3` 预发布线（`rc.3 / rc.4`、`0.2.3-alpha.2` 及更早、下一补丁预发布除外）。
+本文对应 `dsh-google-one` **0.1.0**。类型与测试的开发基准是 DSH Core `0.2.3-alpha.3`、Cordis `4.2.0-alpha.2`（DSH NEXT 2.0.25-next 内置）；运行期 peer 接受 `0.2.2-rc.1 / rc.2`、`0.2.2-rc.5` 起的 `0.2.2` 发布线与 `0.2.3-alpha.3` 起的 `0.2.3` 预发布线（`rc.3 / rc.4`、`0.2.3-alpha.2` 及更早、下一补丁预发布除外）。
 
-0.2.0 起 **ACP 模式与代理模式已移除**：官方 `agy` 进程、私有 loopback MCP 工具桥、OAuth 反代直连、编排（planner → executor）、附属功能模块与额度药丸都不再存在，Host 行只投影设置总线。本文只描述剩下的三条标准 API 路由：AI Studio、Vertex AI、Google Colab。
+0.1.0 起 **ACP 模式与代理模式已移除**：官方 `agy` 进程、私有 loopback MCP 工具桥、OAuth 反代直连、编排（planner → executor）、附属功能模块与额度药丸都不再存在，Host 行只投影设置总线。本文只描述剩下的三条标准 API 路由：AI Studio、Vertex AI、Google Colab。
 
 ## 安装与更新
 
@@ -15,7 +15,7 @@
 dsh plugin --profile web add dsh-google-one
 
 # 需要固定版本时
-dsh plugin --profile web add dsh-google-one@0.2.0
+dsh plugin --profile web add dsh-google-one@0.1.0
 ```
 
 更新时通过目标插件管理器选择本包的目标版本，或使用目标 CLI 支持的单包更新方式；先核对该入口的 `plugin --help`。不要用不限定包名的批量更新命令替代一次单插件更新。
@@ -25,7 +25,7 @@ dsh plugin --profile web add dsh-google-one@0.2.0
 在源码仓库完成构建并打包后，也可安装本地 tarball：
 
 ```console
-dsh plugin --profile web add ./dsh-google-one-0.2.0.tgz
+dsh plugin --profile web add ./dsh-google-one-0.1.0.tgz
 ```
 
 文件名以实际打包结果为准；构建与打包步骤见[开发说明](development.md#构建与本地打包)。本仓库现有发布工作流发布到 npm，**不生成 GitHub Release tarball**，因此没有可用的 `releases/latest/download/...` 安装入口。

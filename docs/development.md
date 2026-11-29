@@ -39,7 +39,7 @@ npm 包名为 `dsh-google-one`，provider ID 为 `aistudio` / `vertex-ai`，内�
 | undici | `8.12.3` | 本包直接依赖，两条 HTTP 路由的代理感知 fetch；SOCKS5 可能输出实验性 API 警告 |
 | React / test renderer | `18.3.1` | Client 使用宿主 React；renderer 是测试开发依赖，不是生产私带的 UI 运行时 |
 
-`@agentclientprotocol/sdk`、`@modelcontextprotocol/sdk`、`@cortexkit/antigravity-auth-core` 与 `yauzl` 已在 0.2.0 从 `package.json` 依赖中移除（ACP 进程、MCP 桥、agy 线身份与官方包解压都已删除），锁文件已同步至 0.2.0 依赖集。
+`@agentclientprotocol/sdk`、`@modelcontextprotocol/sdk`、`@cortexkit/antigravity-auth-core` 与 `yauzl` 已在 0.1.0 从 `package.json` 依赖中移除（ACP 进程、MCP 桥、agy 线身份与官方包解压都已删除），锁文件已同步至 0.1.0 依赖集。
 
 五个 `dsh-*` peer 使用 `>=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0`（0.1.57 起放行 `rc.1 / rc.2` 并拒绝 `rc.3 / rc.4`；0.2.3-alpha.3 起并入 `0.2.3` 预发布线，仍拒绝 `0.2.3-alpha.2` 与更早、下一补丁预发布），Cordis 使用 `~4.1.0 || ~4.2.0-alpha.2`。npm 校验实际解析到的 peer；DSH 用 Core 自身的版本校验 `dsh-*` 范围。`<0.2.4-0` 排除下一补丁的预发布版。类型与测试所用的 DSH 包也固定为同一基准，锁文件测试会检查间接依赖，桌面探针会检查编译产物使用宿主模块。更新锁文件后用 Linux 目标的 `npm ci --dry-run --ignore-scripts` 复检可选平台依赖。
 
@@ -68,7 +68,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 
 ## 本次验证矩阵
 
-0.2.0 本地检查日期：**2026-11-30**（Asia/Hong_Kong，适配 DSH Core `0.2.3-alpha.3` / Cordis `4.2.0-alpha.2` 后复检）。0.1.58 及更早版本的复检日期与范围见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 与 [更新记录](changelog.md)；那些条目描述的 ACP / 代理 / 编排 / 附属功能 / 额度药丸已在 0.2.0 移除，不再适用。
+0.1.0 本地检查日期：**2026-11-30**（Asia/Hong_Kong，适配 DSH Core `0.2.3-alpha.3` / Cordis `4.2.0-alpha.2` 后复检）。0.1.58 及更早版本的复检日期与范围见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 与 [更新记录](changelog.md)；那些条目描述的 ACP / 代理 / 编排 / 附属功能 / 额度药丸已在 0.1.0 移除，不再适用。
 
 | 验证项 | 状态与范围 |
 |---|---|
@@ -86,7 +86,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 | Colab | `tests/colab.test.ts` 覆盖固定 argv、一次性审批、Notebook 临时副本、附件写入与退出边界；真实账号余额与 Notebook 远程执行未验收。 |
 | 代理（出网） | `tests/proxy-env.test.ts` 覆盖 HTTPS / ALL / HTTP 优先级、显式值覆盖及清空恢复、`NO_PROXY` 合并与 loopback；`tests/proxied-fetch.test.ts` 覆盖动态变更与清空、失败不直连、卸载释放、装载期非法地址不阻断插件。不是 Google 网络可达性保证。 |
 | 清单兼容 | `tests/manifest-compat.test.ts` 锁定五个 `dsh-*` peer 的边界写法；`tests/llm-error.test.ts` 覆盖 `fromFailure` 与旧构造函数两条路径；`tests/redact.test.ts` 覆盖日志脱敏。 |
-| 真实上游 / GUI | 2026-11-29 用真实 GCP 项目 `vertex-516117` 实测了 Service Usage 配额指标（v1beta1）、Cloud Monitoring 配额时序（该账号无数据）与 Billing Catalog 的 Vertex AI SKU / 单价拉取；Vertex 真实生成已用 `gemini-3.7-flash@global` 验证。未验收：安装后的桌面 GUI 全流程、真实 Colab 账号与 Notebook 执行。已有 AI Studio 真实 key 探针结论见[技术记录](aistudio-provider-design.md#11-真实-key-探针核实结论2026-11-27)，那次探针早于 0.2.0，不能替代本版验收。 |
+| 真实上游 / GUI | 2026-11-29 用真实 GCP 项目 `vertex-516117` 实测了 Service Usage 配额指标（v1beta1）、Cloud Monitoring 配额时序（该账号无数据）与 Billing Catalog 的 Vertex AI SKU / 单价拉取；Vertex 真实生成已用 `gemini-3.7-flash@global` 验证。未验收：安装后的桌面 GUI 全流程、真实 Colab 账号与 Notebook 执行。已有 AI Studio 真实 key 探针结论见[技术记录](aistudio-provider-design.md#11-真实-key-探针核实结论2026-11-27)，那次探针早于 0.1.0，不能替代本版验收。 |
 | 非 Windows | 有平台分支（ADC 的 Windows gcloud 路径、代理环境变量大小写），未实机验收。 |
 | 生产依赖漏洞 | `check` 不包含漏洞审计；没有单独成功审计证据就不声明通过。 |
 
@@ -102,7 +102,7 @@ node scripts/preview-ui.mjs
 
 ### 历史验证记录
 
-0.2.0 之前的逐版本验证记录（ACP 握手与冷启动、worker 池与排队、编排双链路、附属功能注册表、额度快照与药丸定位、解压守卫等）见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 中对应版本的 `docs/development.md`。那些功能已在 0.2.0 移除，记录只作历史证据，不代表当前行为。
+0.1.0 之前的逐版本验证记录（ACP 握手与冷启动、worker 池与排队、编排双链路、附属功能注册表、额度快照与药丸定位、解压守卫等）见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 中对应版本的 `docs/development.md`。那些功能已在 0.1.0 移除，记录只作历史证据，不代表当前行为。
 
 ## 维护与发布到 npm
 
@@ -130,6 +130,6 @@ npm view dsh-google-one@0.1.24 version gitHead dist --json
 - [DSH 插件安装](https://deepseek-harness.github.io/deepseek-harness/en/develop/basic/publish#install-into-a-profile)与 [Desktop README](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md)：公共 CLI 与桌面管理所有权；本次通过 Context7 检索，对照项目声明。公开主线不是已安装旧版本的保证。
 - [Vertex AI 认证](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth)与 [ADC 文件格式](https://cloud.google.com/docs/authentication/application-default-credentials)：`vertexServiceAccountKey` 与 ADC 查找链的行为按 Google 库的顺序对齐；`gcloud auth application-default print-access-token` 的输出只按 token 形态校验，不解析其它结构。
 - [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)：本次 Context7 的 npm CLI 资料与官方页面交叉核对。`npm trust` 配置命令的版本门槛不同于既有工作流发布，不混淆这两者。
-- 0.2.0 起不再涉及 ACP 协议、官方 `agy` CLI 的本地 JSON 报告与 Antigravity 额度接口；这些历史契约只留在 0.1.x 的文档与提交记录里，不冒称当前仍成立。
+- 0.1.0 起不再涉及 ACP 协议、官方 `agy` CLI 的本地 JSON 报告与 Antigravity 额度接口；这些历史契约只留在 0.1.x 的文档与提交记录里，不冒称当前仍成立。
 
 文档查证、静态检查、隔离测试、打包核查、真实调用和部署验收各自独立，不能互相代替。
