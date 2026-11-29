@@ -8,40 +8,40 @@
 
 | 入口 / 目录 | 职责 |
 |---|---|
-| [`src/index.ts`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/src/index.ts) | Cordis apply / dispose；**只把即时配置投影成设置总线**（`antigravityAistudioSettings` / `antigravityVertexSettings`），不注册生成路由、不 spawn 任何进程、不持有登录态 |
-| [`src/adapter/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/adapter/) | 两条 HTTP 路由共用的模型目录策略、显示名整理、退役表、标准 Gemini 请求构造（`gemini-payload.ts`）、参数能力表（`gemini-control-policy.ts`）、工具 schema 净化（`gemini-tools.ts`）与请求项归一（`request-options.ts`） |
-| [`src/aistudio/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/aistudio/) | AI Studio 独立 provider（默认关闭，组件行 `antigravity-aistudio-router`）：Gemini API key 鉴权（经宿主 credentials 接缝）、`/v1beta/models` 实时发现、标准 Gemini REST payload、`aistudio` 路由、设置总线与本地用量计量 |
+| [`src/index.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/index.ts) | Cordis apply / dispose；**只把即时配置投影成设置总线**（`antigravityAistudioSettings` / `antigravityVertexSettings`），不注册生成路由、不 spawn 任何进程、不持有登录态 |
+| [`src/adapter/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/adapter/) | 两条 HTTP 路由共用的模型目录策略、显示名整理、退役表、标准 Gemini 请求构造（`gemini-payload.ts`）、参数能力表（`gemini-control-policy.ts`）、工具 schema 净化（`gemini-tools.ts`）与请求项归一（`request-options.ts`） |
+| [`src/aistudio/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/aistudio/) | AI Studio 独立 provider（默认关闭，组件行 `antigravity-aistudio-router`）：Gemini API key 鉴权（经宿主 credentials 接缝）、`/v1beta/models` 实时发现、标准 Gemini REST payload、`aistudio` 路由、设置总线与本地用量计量 |
 | [`src/vertex/`](../src/vertex/) | 标准 Vertex AI（默认关闭，组件行 `antigravity-vertex-ai-router`）：ADC 查找链（显式服务账号密钥 → `GOOGLE_APPLICATION_CREDENTIALS` → gcloud 默认 ADC 文件 → `gcloud auth application-default print-access-token`）、宿主环境变量回退、发布商目录读取、按位置裁剪候选、按项目与区域路由、403 分类、replay 校验 |
-| [`src/proxy/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/proxy/) | 只剩端点无关的 Gemini HTTP 共享层：`gemini-stream.ts`（SSE 迭代、块组装、usage / finish / 错误码映射）、`gemini-parts.ts`（块与 replay 片段）、`transport.ts`（生成流与普通响应预算）。代理模式本体已移除 |
-| [`src/runtime/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/runtime/) | 通用运行时：宿主错误构造（`llm-error.ts`）、代理环境解析（`proxy-env.ts`）、代理感知 fetch（`proxied-fetch.ts`）、日志脱敏（`redact.ts`）、模型快照（`model-snapshot.ts`） |
+| [`src/proxy/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/proxy/) | 只剩端点无关的 Gemini HTTP 共享层：`gemini-stream.ts`（SSE 迭代、块组装、usage / finish / 错误码映射）、`gemini-parts.ts`（块与 replay 片段）、`transport.ts`（生成流与普通响应预算）。代理模式本体已移除 |
+| [`src/runtime/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/runtime/) | 通用运行时：宿主错误构造（`llm-error.ts`）、代理环境解析（`proxy-env.ts`）、代理感知 fetch（`proxied-fetch.ts`）、日志脱敏（`redact.ts`）、模型快照（`model-snapshot.ts`） |
 | [`src/colab/`](../src/colab/) | 可单独启停的 Colab Host 组件，使用 DSH 审批、受管子进程和附件服务；同包导出 `./colab` |
-| [`src/client.js`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/src/client.js) | 惰性 CommonJS 客户端与设置卡片；无 Node 原生导入。构建时由 [`scripts/client-bundle.mjs`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/scripts/client-bundle.mjs) 把 `@include` 的 [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/client-i18n) 片段内联成单文件 |
-| [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/src/client-i18n) | 客户端界面 i18n：`core.js`（`t()` / `msg()` 与语言判定）、`en-ui.js`（界面英文字典）、`en-host.js`（Host 固定状态文本的英文字典）；键是中文原文，缺译回落中文。新增文案必须同步字典，`tests/client-i18n.test.ts` 会拦截缺项与占位符不一致 |
-| [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/src/settings.ts) | 完整 Config 与默认值；`LIVE_SETTING_KEYS` 只含保留的即时字段 |
+| [`src/client.js`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/client.js) | 惰性 CommonJS 客户端与设置卡片；无 Node 原生导入。构建时由 [`scripts/client-bundle.mjs`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/scripts/client-bundle.mjs) 把 `@include` 的 [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/client-i18n) 片段内联成单文件 |
+| [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/client-i18n) | 客户端界面 i18n：`core.js`（`t()` / `msg()` 与语言判定）、`en-ui.js`（界面英文字典）、`en-host.js`（Host 固定状态文本的英文字典）；键是中文原文，缺译回落中文。新增文案必须同步字典，`tests/client-i18n.test.ts` 会拦截缺项与占位符不一致 |
+| [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/settings.ts) | 完整 Config 与默认值；`LIVE_SETTING_KEYS` 只含保留的即时字段 |
 | [`model-catalog-policy.ts`](../src/adapter/model-catalog-policy.ts) | 各路由共用的聊天型号过滤、代际默认和显示名整理，构建时注入独立客户端 |
 | [`src/adapter/gemini-payload.ts`](../src/adapter/gemini-payload.ts) | AI Studio 与 Vertex AI 共用的标准 Gemini REST 请求构造 |
 | [`src/adapter/gemini-control-policy.ts`](../src/adapter/gemini-control-policy.ts) | 已确认型号的参数能力表；Host 解析与客户端按同一 REST 版本取档位和容量 |
 | [`cordis.patch.yml`](../cordis.patch.yml) | 四行组件：`llm-antigravity-acp`（只投影设置）、`antigravity-aistudio-router`、`antigravity-vertex-ai-router`、`antigravity-colab`（`disabled: true`） |
-| [`tests/`](https://github.com/KouzakiUmi/dsh-antigravity-acp/tree/main/tests/) | 隔离 runtime、真实 React renderer 与回归测试 |
+| [`tests/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/tests/) | 隔离 runtime、真实 React renderer 与回归测试 |
 
-npm 包名为 `dsh-bundle-antigravity-host`，provider ID 为 `aistudio` / `vertex-ai`，内部插件名为 `llm-antigravity-acp` / `antigravity-aistudio-router` / `antigravity-vertex-ai-router` / `antigravity-colab`。工具执行权在 DSH；插件不注册任何 MCP 工具桥。
+npm 包名为 `dsh-google-one`，provider ID 为 `aistudio` / `vertex-ai`，内部插件名为 `llm-antigravity-acp` / `antigravity-aistudio-router` / `antigravity-vertex-ai-router` / `antigravity-colab`。工具执行权在 DSH；插件不注册任何 MCP 工具桥。
 
 ## 依赖与契约基准
 
-以 [`package.json`](../package.json) 与 [`package-lock.json`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/package-lock.json) 为准：
+以 [`package.json`](../package.json) 与 [`package-lock.json`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/package-lock.json) 为准：
 
 | 依赖 / 协议 | 当前基准 | 核验边界 |
 |---|---|---|
-| DSH `dsh-llm` / `dsh-subprocess` / `dsh-typert-protocol` | 宿主 peer；开发基准 `0.2.2-rc.5` | 共享宿主模块；工作区同版运行类型检查和测试 |
-| `dsh-attachment` | 宿主 peer；开发基准 `0.2.2-rc.5` | 附件服务仍按功能注入；Colab 附件写入使用 |
-| `dsh-credentials` | 宿主 peer；开发基准 `0.2.2-rc.5` | 提供 AI Studio 凭据引用校验；密钥由宿主凭据服务管理 |
-| Cordis | 开发依赖 `4.1.0` | 生命周期与注入契约 |
+| DSH `dsh-llm` / `dsh-subprocess` / `dsh-typert-protocol` | 宿主 peer；开发基准 `0.2.3-alpha.3` | 共享宿主模块；工作区同版运行类型检查和测试 |
+| `dsh-attachment` | 宿主 peer；开发基准 `0.2.3-alpha.3` | 附件服务仍按功能注入；Colab 附件写入使用 |
+| `dsh-credentials` | 宿主 peer；开发基准 `0.2.3-alpha.3` | 提供 AI Studio 凭据引用校验；密钥由宿主凭据服务管理 |
+| Cordis | 开发依赖 `4.2.0-alpha.2` | 生命周期与注入契约 |
 | undici | `8.12.3` | 本包直接依赖，两条 HTTP 路由的代理感知 fetch；SOCKS5 可能输出实验性 API 警告 |
 | React / test renderer | `18.3.1` | Client 使用宿主 React；renderer 是测试开发依赖，不是生产私带的 UI 运行时 |
 
-`@agentclientprotocol/sdk`、`@modelcontextprotocol/sdk`、`@cortexkit/antigravity-auth-core` 与 `yauzl` 仍留在 `package.json` 的依赖里，但 0.2.0 起 `src/` 已不再引用它们（ACP 进程、MCP 桥、agy 线身份与官方包解压都已移除）；清理包清单是独立的一次改动，不影响本文件的验证结论。
+`@agentclientprotocol/sdk`、`@modelcontextprotocol/sdk`、`@cortexkit/antigravity-auth-core` 与 `yauzl` 已在 0.2.0 从 `package.json` 依赖中移除（ACP 进程、MCP 桥、agy 线身份与官方包解压都已删除），锁文件已同步至 0.2.0 依赖集。
 
-五个 `dsh-*` peer 使用 `>=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0`（0.1.57 起放宽：放行 `rc.1 / rc.2`，仍拒绝 `rc.3 / rc.4` 与下一补丁预发布；开发基准仍是 `rc.5`），Cordis 使用 `~4.1.0`。npm 校验实际解析到的 peer；DSH 用 Core 自身的版本校验 `dsh-*` 范围。`<0.2.3-0` 排除下一补丁的预发布版。类型与测试所用的 DSH 包也固定为同一基准，锁文件测试会检查间接依赖，桌面探针会检查编译产物使用宿主模块。更新锁文件后用 Linux 目标的 `npm ci --dry-run --ignore-scripts` 复检可选平台依赖。
+五个 `dsh-*` peer 使用 `>=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0`（0.1.57 起放行 `rc.1 / rc.2` 并拒绝 `rc.3 / rc.4`；0.2.3-alpha.3 起并入 `0.2.3` 预发布线，仍拒绝 `0.2.3-alpha.2` 与更早、下一补丁预发布），Cordis 使用 `~4.1.0 || ~4.2.0-alpha.2`。npm 校验实际解析到的 peer；DSH 用 Core 自身的版本校验 `dsh-*` 范围。`<0.2.4-0` 排除下一补丁的预发布版。类型与测试所用的 DSH 包也固定为同一基准，锁文件测试会检查间接依赖，桌面探针会检查编译产物使用宿主模块。更新锁文件后用 Linux 目标的 `npm ci --dry-run --ignore-scripts` 复检可选平台依赖。
 
 ## 构建与本地打包
 
@@ -54,7 +54,7 @@ npm pack --dry-run
 npm pack
 ```
 
-`check` 顺序执行 `typecheck`、`test`、`build`：构建由 TypeScript 输出 `dist/`，再通过 [`scripts/copy-client.mjs`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/scripts/copy-client.mjs) 内联客户端 i18n 片段并输出 `dist/client.js`。`dist/` 不提交到 Git，但发布包必须包含它。
+`check` 顺序执行 `typecheck`、`test`、`build`：构建由 TypeScript 输出 `dist/`，再通过 [`scripts/copy-client.mjs`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/scripts/copy-client.mjs) 内联客户端 i18n 片段并输出 `dist/client.js`。`dist/` 不提交到 Git，但发布包必须包含它。
 
 **本包没有自动构建的 prepare / prepack / install hook**，所以裸 `npm pack` 或 `npm publish` 不会替你构建。打包前必须先运行构建 / 完整检查。发布清单包含 `dist/`、patch、README、`docs/`、LICENSE；源码、测试、预览与本地审查记录不属于安装包。
 
@@ -68,7 +68,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 
 ## 本次验证矩阵
 
-0.2.0 本地检查日期：**2026-11-29**（Asia/Hong_Kong）。0.1.58 及更早版本的复检日期与范围见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-antigravity-acp/commits/main/) 与 [更新记录](changelog.md)；那些条目描述的 ACP / 代理 / 编排 / 附属功能 / 额度药丸已在 0.2.0 移除，不再适用。
+0.2.0 本地检查日期：**2026-11-30**（Asia/Hong_Kong，适配 DSH Core `0.2.3-alpha.3` / Cordis `4.2.0-alpha.2` 后复检）。0.1.58 及更早版本的复检日期与范围见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 与 [更新记录](changelog.md)；那些条目描述的 ACP / 代理 / 编排 / 附属功能 / 额度药丸已在 0.2.0 移除，不再适用。
 
 | 验证项 | 状态与范围 |
 |---|---|
@@ -90,7 +90,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 | 非 Windows | 有平台分支（ADC 的 Windows gcloud 路径、代理环境变量大小写），未实机验收。 |
 | 生产依赖漏洞 | `check` 不包含漏洞审计；没有单独成功审计证据就不声明通过。 |
 
-历史 CLI 与 ACP 时代的真实账号记录见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-antigravity-acp/commits/main/) 中的 0.1.x 条目。那些记录不是本次重新执行，也不能代替当前 npm 包安装后的验收。
+历史 CLI 与 ACP 时代的真实账号记录见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 中的 0.1.x 条目。那些记录不是本次重新执行，也不能代替当前 npm 包安装后的验收。
 
 ### 离线界面预览
 
@@ -102,11 +102,11 @@ node scripts/preview-ui.mjs
 
 ### 历史验证记录
 
-0.2.0 之前的逐版本验证记录（ACP 握手与冷启动、worker 池与排队、编排双链路、附属功能注册表、额度快照与药丸定位、解压守卫等）见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-antigravity-acp/commits/main/) 中对应版本的 `docs/development.md`。那些功能已在 0.2.0 移除，记录只作历史证据，不代表当前行为。
+0.2.0 之前的逐版本验证记录（ACP 握手与冷启动、worker 池与排队、编排双链路、附属功能注册表、额度快照与药丸定位、解压守卫等）见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 中对应版本的 `docs/development.md`。那些功能已在 0.2.0 移除，记录只作历史证据，不代表当前行为。
 
 ## 维护与发布到 npm
 
-现有工作流为 [Publish package](https://github.com/KouzakiUmi/dsh-antigravity-acp/actions/workflows/publish.yml)，定义见 [publish.yml](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/.github/workflows/publish.yml)。它仅由 **workflow_dispatch 手动触发**：推送 `main` 或创建 tag 本身不会发布。
+现有工作流为 [Publish package](https://github.com/KouzakiUmi/dsh-google-one/actions/workflows/publish.yml)，定义见 [publish.yml](https://github.com/KouzakiUmi/dsh-google-one/blob/main/.github/workflows/publish.yml)。它仅由 **workflow_dispatch 手动触发**：推送 `main` 或创建 tag 本身不会发布。
 
 流程：
 
@@ -119,8 +119,8 @@ node scripts/preview-ui.mjs
 只读核对示例：
 
 ```console
-npm view dsh-bundle-antigravity-host version dist-tags --json
-npm view dsh-bundle-antigravity-host@0.1.24 version gitHead dist --json
+npm view dsh-google-one version dist-tags --json
+npm view dsh-google-one@0.1.24 version gitHead dist --json
 ```
 
 发布使用 npm trusted publishing 的 GitHub Actions OIDC，工作流声明 `id-token: write`。npm 上必须已有与仓库 / 工作流匹配的 trusted publisher 授权。GitHub Release 单独创建并指向同一个版本提交；工作流不安装或更新本机 Profile。

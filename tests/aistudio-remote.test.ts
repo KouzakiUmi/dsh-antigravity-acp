@@ -155,7 +155,7 @@ describe('AgYAistudioService 经 Cordis Proxy 调用', () => {
     for (const invocation of AGY_AISTUDIO_INVOCATIONS) {
       expect(invocation.service).toBe('agyAistudio')
       expect(invocation.namespace).toBe('agyAistudio')
-      expect(invocation.id).toBe(`dsh-bundle-antigravity-host#agyAistudio/${invocation.method}`)
+      expect(invocation.id).toBe(`dsh-google-one#agyAistudio/${invocation.method}`)
       expect(invocation.invocation).toEqual({ kind: 'direct' })
     }
     // setKey 的请求参数必填（无 acceptsUndefined），models/keyStatus 可缺省。

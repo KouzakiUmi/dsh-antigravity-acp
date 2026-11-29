@@ -2,7 +2,7 @@
 
 [返回主页](../README.md) · [配置](configuration.md) · [更新记录](changelog.md) · [开发与验证](development.md)
 
-本文对应 `dsh-bundle-antigravity-host` **0.2.0**。类型与测试的开发基准是 DSH Core `0.2.2-rc.5`；运行期 peer 接受 `0.2.2-rc.1 / rc.2` 与 `0.2.2-rc.5` 起的 `0.2.2` 发布线（`rc.3 / rc.4` 与下一补丁预发布除外）。
+本文对应 `dsh-google-one` **0.2.0**。类型与测试的开发基准是 DSH Core `0.2.3-alpha.3`、Cordis `4.2.0-alpha.2`（DSH NEXT 2.0.25-next 内置）；运行期 peer 接受 `0.2.2-rc.1 / rc.2`、`0.2.2-rc.5` 起的 `0.2.2` 发布线与 `0.2.3-alpha.3` 起的 `0.2.3` 预发布线（`rc.3 / rc.4`、`0.2.3-alpha.2` 及更早、下一补丁预发布除外）。
 
 0.2.0 起 **ACP 模式与代理模式已移除**：官方 `agy` 进程、私有 loopback MCP 工具桥、OAuth 反代直连、编排（planner → executor）、附属功能模块与额度药丸都不再存在，Host 行只投影设置总线。本文只描述剩下的三条标准 API 路由：AI Studio、Vertex AI、Google Colab。
 
@@ -12,10 +12,10 @@
 
 ```console
 # 公共 CLI 的 Web profile 示例
-dsh plugin --profile web add dsh-bundle-antigravity-host
+dsh plugin --profile web add dsh-google-one
 
 # 需要固定版本时
-dsh plugin --profile web add dsh-bundle-antigravity-host@0.2.0
+dsh plugin --profile web add dsh-google-one@0.2.0
 ```
 
 更新时通过目标插件管理器选择本包的目标版本，或使用目标 CLI 支持的单包更新方式；先核对该入口的 `plugin --help`。不要用不限定包名的批量更新命令替代一次单插件更新。
@@ -25,7 +25,7 @@ dsh plugin --profile web add dsh-bundle-antigravity-host@0.2.0
 在源码仓库完成构建并打包后，也可安装本地 tarball：
 
 ```console
-dsh plugin --profile web add ./dsh-bundle-antigravity-host-0.2.0.tgz
+dsh plugin --profile web add ./dsh-google-one-0.2.0.tgz
 ```
 
 文件名以实际打包结果为准；构建与打包步骤见[开发说明](development.md#构建与本地打包)。本仓库现有发布工作流发布到 npm，**不生成 GitHub Release tarball**，因此没有可用的 `releases/latest/download/...` 安装入口。
@@ -76,7 +76,7 @@ Vertex AI 页底部提供三块信息，数据全部由本插件进程获取：
 
 - **本地用量**：按模型累计每次响应 `usageMetadata` 里的输入 / 输出 / 思考 token 与请求数，按太平洋日滚动（与 Google 计费日一致），每 30 秒自动刷新；Host 重启后归零。429 会记录配额指标、限额 ID 与限额值（如上游提供），以及建议等待时间。
 - **配额限额**：通过 Service Usage API（`consumerQuotaMetrics`）读取 `aiplatform.googleapis.com` 的每模型 RPM / TPM / 每日 token 限额，并尝试用 Cloud Monitoring 读取最近 1 小时用量。Google 仅对部分项目导出配额用量，为空时以控制台「配额与系统限制」为准。
-- **费用估算**：把本地累计 token 乘以 Billing Catalog 中 Vertex AI 的标准在线文本单价（服务 ID `C7E2-9256-1C43`）。估算值**不是账单**：不含批量 / 缓存 / Priority / Flex / 长上下文等价目，也不含合同折扣与汇率差异。价格目录首次获取需下载约一万条 SKU（可能耗时数分钟），之后在本机缓存 24 小时（`~/.cache/dsh-antigravity-acp/vertex-pricing.json`）。
+- **费用估算**：把本地累计 token 乘以 Billing Catalog 中 Vertex AI 的标准在线文本单价（服务 ID `C7E2-9256-1C43`）。估算值**不是账单**：不含批量 / 缓存 / Priority / Flex / 长上下文等价目，也不含合同折扣与汇率差异。价格目录首次获取需下载约一万条 SKU（可能耗时数分钟），之后在本机缓存 24 小时（`~/.cache/dsh-google-one/vertex-pricing.json`）。
 
 AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的同样是本 Host 进程的请求数与上游报告的输入 token，并在 429 时展示上游返回的配额详情。两边的统计都只覆盖本插件发出的请求，不是项目总量。
 

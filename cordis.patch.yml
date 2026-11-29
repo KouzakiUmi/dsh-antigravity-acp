@@ -7,15 +7,15 @@
 # - antigravity-colab：独立启停的 Colab 工具组件（默认关闭）。
 - insert:
     - id: llm-antigravity-acp
-      name: dsh-bundle-antigravity-host
+      name: dsh-google-one
       inject: [llm]
     - id: antigravity-aistudio-router
-      name: dsh-bundle-antigravity-host/aistudio
+      name: dsh-google-one/aistudio
       inject: [llm, antigravityAistudioSettings]
     - id: antigravity-vertex-ai-router
-      name: dsh-bundle-antigravity-host/vertex
+      name: dsh-google-one/vertex
       inject: [llm, subprocess, antigravityVertexSettings]
     - id: antigravity-colab
-      name: dsh-bundle-antigravity-host/colab
+      name: dsh-google-one/colab
       disabled: true
       inject: [tools, subprocess]

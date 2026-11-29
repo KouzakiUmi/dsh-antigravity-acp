@@ -252,9 +252,9 @@ describe('browser client module', () => {
       },
     })
 
-    expect(registration?.id).toBe('dsh-bundle-antigravity-host')
+    expect(registration?.id).toBe('dsh-google-one')
     const plugin = registration!.factory(requireModule)
-    expect(plugin.name).toBe('dsh-bundle-antigravity-host')
+    expect(plugin.name).toBe('dsh-google-one')
     // remote.settings / remote.llm 必须逐个声明：缺任一项时读属性会抛
     // 「cannot get property "remote.<ns>" without inject」并击穿 settings.section。
     expect(plugin.inject).toEqual(['locale', 'slots', 'remote', 'remote.settings', 'remote.llm'])
@@ -414,16 +414,16 @@ describe('贡献型 remote 的客户端挂载', () => {
     expect(lastMountCalls).toHaveLength(1)
     const call = lastMountCalls[0]!
     expect(call.descriptors?.map(item => item.id)).toEqual([
-      'dsh-bundle-antigravity-host#agyAistudio/models',
-      'dsh-bundle-antigravity-host#agyAistudio/setKey',
-      'dsh-bundle-antigravity-host#agyAistudio/keyStatus',
-      'dsh-bundle-antigravity-host#agyAistudio/usage',
-      'dsh-bundle-antigravity-host#agyVertex/models',
-      'dsh-bundle-antigravity-host#agyVertex/usage',
-      'dsh-bundle-antigravity-host#agyVertex/quotas',
-      'dsh-bundle-antigravity-host#agyVertex/pricing',
+      'dsh-google-one#agyAistudio/models',
+      'dsh-google-one#agyAistudio/setKey',
+      'dsh-google-one#agyAistudio/keyStatus',
+      'dsh-google-one#agyAistudio/usage',
+      'dsh-google-one#agyVertex/models',
+      'dsh-google-one#agyVertex/usage',
+      'dsh-google-one#agyVertex/quotas',
+      'dsh-google-one#agyVertex/pricing',
     ])
-    expect(call.package).toBe('dsh-bundle-antigravity-host')
+    expect(call.package).toBe('dsh-google-one')
     expect(call.descriptors?.[0]?.method).toBe('models')
   })
 })

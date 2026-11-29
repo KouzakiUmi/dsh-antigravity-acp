@@ -7,7 +7,7 @@ import type { VertexPricingResult } from './pricing.js'
 import type { VertexQuotaRequest, VertexQuotaResult } from './quota.js'
 import type { VertexUsageResult } from './usage.js'
 
-const PACKAGE_NAME = 'dsh-bundle-antigravity-host'
+const PACKAGE_NAME = 'dsh-google-one'
 export const AGY_VERTEX_SERVICE = 'agyVertex'
 
 interface VertexCatalog {

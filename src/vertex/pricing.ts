@@ -165,7 +165,7 @@ interface CacheFile {
  * 拉取并缓存 Vertex AI 目录价格（Billing Catalog，服务 ID C7E2-9256-1C43）。
  *
  * 目录约一万条 SKU、分页返回，首次拉取可能需要几分钟；结果在内存与
- * `~/.cache/dsh-antigravity-acp/vertex-pricing.json` 各缓存 24 小时。
+ * `~/.cache/dsh-google-one/vertex-pricing.json` 各缓存 24 小时。
  */
 export class VertexPricingService {
   private cache?: { loadedAt: number; snapshot: VertexPricingSnapshot }
@@ -248,5 +248,5 @@ export class VertexPricingService {
 }
 
 function cachePath(): string {
-  return join(homedir(), '.cache', 'dsh-antigravity-acp', 'vertex-pricing.json')
+  return join(homedir(), '.cache', 'dsh-google-one', 'vertex-pricing.json')
 }

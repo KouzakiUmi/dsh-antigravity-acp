@@ -6,7 +6,7 @@
 
 把 Google AI Studio 与 Vertex AI（含服务账号密钥文件）接入同一个 DSH 模型选择器，还可按需启用 Google Colab 工具。
 
-[![npm](https://img.shields.io/npm/v/dsh-bundle-antigravity-host?color=3b82f6&label=npm)](https://www.npmjs.com/package/dsh-bundle-antigravity-host)
+[![npm](https://img.shields.io/npm/v/dsh-google-one?color=3b82f6&label=npm)](https://www.npmjs.com/package/dsh-google-one)
 [![license](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.19-64748b)](#兼容性与验证范围)
 
@@ -32,7 +32,7 @@
 ## 快速开始
 
 ```console
-dsh plugin --profile web add dsh-bundle-antigravity-host
+dsh plugin --profile web add dsh-google-one
 ```
 
 `web` 是示例 Profile，请替换为实际目标。**DSH NEXT Desktop 使用目标桌面壳提供的 DSH Desktop CLI**；不要用独立 npm 公共 CLI 管理保留的 `desktop` Profile。[安装与更新说明](docs/reference.md#安装与更新)
@@ -81,9 +81,9 @@ flowchart LR
 | 项目 | 当前声明 / 证据 |
 |---|---|
 | Node.js | `>=22.19` |
-| 当前源码的 DSH Core peer 范围 | `>=0.2.2-rc.1 <0.2.2-rc.3 \|\| >=0.2.2-rc.5 <0.2.3-0`；运行期使用宿主的 LLM、子进程、Typert、附件和凭据模块 |
-| Cordis peer 范围 | `~4.1.0` |
-| 开发契约基准 | DSH Core **0.2.2-rc.5**、Cordis **4.1.0** |
+| 当前源码的 DSH Core peer 范围 | `>=0.2.2-rc.1 <0.2.2-rc.3 \|\| >=0.2.2-rc.5 <0.2.3-0 \|\| >=0.2.3-alpha.3 <0.2.4-0`；运行期使用宿主的 LLM、子进程、Typert、附件和凭据模块 |
+| Cordis peer 范围 | `~4.1.0 \|\| ~4.2.0-alpha.2` |
+| 开发契约基准 | DSH Core **0.2.3-alpha.3**、Cordis **4.2.0-alpha.2**（DSH NEXT 2.0.25-next 内置） |
 | 上游协议 | AI Studio `generativelanguage.googleapis.com/v1beta`；Vertex AI `aiplatform.googleapis.com` REST v1 |
 | 待实机验收 | 完整 Desktop GUI、真实 Vertex AI 生成、Colab 账号余额和 Notebook 执行。已有 AI Studio 上游验证见[技术记录](docs/aistudio-provider-design.md#11-真实-key-探针核实结论2026-11-27)。 |
 
@@ -103,4 +103,4 @@ flowchart LR
 
 本插件采用 [MIT License](LICENSE)。Colab CLI 独立获取，不随包分发。
 
-遇到问题请[提交 Issue](https://github.com/KouzakiUmi/dsh-antigravity-acp/issues)，附插件版本、**实际 DSH Core 版本**、操作系统、操作步骤和已脱敏错误码。不要附 API key、token、Cookie、完整 OAuth URL、代理密码或凭据文件。
+遇到问题请[提交 Issue](https://github.com/KouzakiUmi/dsh-google-one/issues)，附插件版本、**实际 DSH Core 版本**、操作系统、操作步骤和已脱敏错误码。不要附 API key、token、Cookie、完整 OAuth URL、代理密码或凭据文件。

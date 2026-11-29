@@ -1,5 +1,5 @@
 {
-  "name": "dsh-bundle-antigravity-host",
+  "name": "dsh-google-one",
   "version": "0.2.0",
   "description": "Google Antigravity ACP, AI Studio, Vertex AI, and optional Colab tools for DeepSeek Harness.",
   "displayName": "Antigravity ACP",
@@ -17,11 +17,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/KouzakiUmi/dsh-antigravity-acp.git"
+    "url": "git+https://github.com/KouzakiUmi/dsh-google-one.git"
   },
-  "homepage": "https://github.com/KouzakiUmi/dsh-antigravity-acp#readme",
+  "homepage": "https://github.com/KouzakiUmi/dsh-google-one#readme",
   "bugs": {
-    "url": "https://github.com/KouzakiUmi/dsh-antigravity-acp/issues"
+    "url": "https://github.com/KouzakiUmi/dsh-google-one/issues"
   },
   "type": "module",
   "main": "./dist/index.js",
@@ -66,27 +66,28 @@
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-attachment": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0",
-    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0",
-    "@deepseek-ai/dsh-subprocess": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0"
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0-alpha.2",
+    "@deepseek-ai/dsh-attachment": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
+    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
+    "@deepseek-ai/dsh-subprocess": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.18.4",
+    "@deepseek-ai/schemastery": "~3.20.0-alpha.2",
     "undici": "8.12.3"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-attachment": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-brand": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-user-approval": "0.2.2-rc.5",
+    "@deepseek-ai/cordis": "4.2.0-alpha.2",
+    "@deepseek-ai/dsh-attachment": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-brand": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-credentials": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-subprocess": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-user-approval": "0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "~3.20.0-alpha.2",
     "@types/node": "^22.19.0",
     "@types/react-test-renderer": "18.3.1",
     "@types/yauzl": "^2.10.3",

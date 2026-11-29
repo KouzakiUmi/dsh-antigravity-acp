@@ -22,7 +22,7 @@ import type { AistudioAdapter } from './adapter.js'
 import { isRecord, redactAistudioError } from './response-observation.js'
 import type { AistudioUsageResult } from './usage.js'
 
-export const PACKAGE_NAME = 'dsh-bundle-antigravity-host'
+export const PACKAGE_NAME = 'dsh-google-one'
 /** Typert service / wire namespace（与 agyQuota / agyProxyAccount 并列）。 */
 export const AGY_AISTUDIO_SERVICE = 'agyAistudio'
 

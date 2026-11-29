@@ -2,7 +2,7 @@
 
 [返回主页](../README.md) · [使用与排障](reference.md) · [开发与验证](development.md)
 
-主设置以 [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/src/settings.ts) 的 Config 为准。[下方配置清单](#配置清单)的字段位于 `llm-antigravity-acp` 插件配置根级，全部是即时（volatile）字段：保存即生效，不需要重载宿主。`proxyBypass` 不提供界面控制项。[Colab 的配置](#colab-工具组件)单独写在其组件行。
+主设置以 [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/settings.ts) 的 Config 为准。[下方配置清单](#配置清单)的字段位于 `llm-antigravity-acp` 插件配置根级，全部是即时（volatile）字段：保存即生效，不需要重载宿主。`proxyBypass` 不提供界面控制项。[Colab 的配置](#colab-工具组件)单独写在其组件行。
 
 0.2.0 起 ACP 模式与代理模式已移除，随之删除的配置字段有 `acpEnabled` / `proxyMode` / `autoWarmup` / `binaryPath` / `autoDownload` / `acpVersion` / `extraArgs` / `agyCliPath` / 各段超时与字节预算 / `maxConcurrentSessions` / `queueTimeoutMs` / `reuseSessions` / `resumeSessions` / `keepProcessAfterCancel` / `cancelGraceMs` / `idleRecycleMs` / `orchestrator` / `features` / `cliQuotaEnabled`。这些键留在旧配置里会被忽略，不再出现在设置页。
 
@@ -55,7 +55,7 @@
 | `CLOUDSDK_CONFIG` | gcloud 配置目录覆盖，用于定位 `application_default_credentials.json`；未设置时按平台取 `%APPDATA%\gcloud`（Windows）或 `~/.config/gcloud`。 |
 | `GOOGLE_CLOUD_PROJECT` / `VERTEXAI_PROJECT` | `vertexProject` 留空时的项目来源，前者优先。 |
 | `GOOGLE_CLOUD_LOCATION` / `VERTEXAI_LOCATION` | `vertexLocation` 留空时的区域来源，前者优先；都为空用 `global`。 |
-| `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 与小写形式 | `proxyUrl` 未设置时的 Host 代理来源；实际选择与注入见 [`proxy-env.ts`](https://github.com/KouzakiUmi/dsh-antigravity-acp/blob/main/src/runtime/proxy-env.ts)。 |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 与小写形式 | `proxyUrl` 未设置时的 Host 代理来源；实际选择与注入见 [`proxy-env.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/runtime/proxy-env.ts)。 |
 | `NO_PROXY` 与小写形式 | Host 代理绕过来源；本机 loopback 始终加入。 |
 | `DSH_HOME` | 模型目录缓存所在宿主目录。 |
 

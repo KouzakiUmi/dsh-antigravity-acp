@@ -61,13 +61,13 @@ async function main() {
   ])
   const [{ default: Tools }, colab] = await Promise.all([
     import(host('@deepseek-ai/dsh-tools')),
-    import('dsh-bundle-antigravity-host/colab'),
+    import('dsh-google-one/colab'),
   ])
   const colabPatch = fs.readFileSync(path.join(rootDir, 'cordis.patch.yml'), 'utf8')
   for (const name of ['dsh-attachment', 'dsh-credentials', 'dsh-llm', 'dsh-typert-protocol']) {
     assert(coreImports.has(`@deepseek-ai/${name}`), `${name} was not exercised as a host import`)
   }
-  assert.match(colabPatch, /- id: antigravity-colab\s+name: dsh-bundle-antigravity-host\/colab\s+disabled: true\s+inject: \[tools, subprocess\]/)
+  assert.match(colabPatch, /- id: antigravity-colab\s+name: dsh-google-one\/colab\s+disabled: true\s+inject: \[tools, subprocess\]/)
   assert.equal(colab.name, 'antigravity-colab')
   const scratch = fs.mkdtempDisposableSync(path.join(fs.realpathSync(tmpdir()), 'dsh-agy-compat-'))
   // Applying the Host prunes its stale cache and runtime directories; use fresh roots.

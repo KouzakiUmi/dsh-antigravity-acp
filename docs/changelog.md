@@ -2,10 +2,12 @@
 
 [返回主页](../README.md) · [使用参考](reference.md) · [配置](configuration.md) · [开发与验证](development.md)
 
-记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-antigravity-acp/commits/main/)。
+记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
 ## 0.2.0 · 2026-11-29
 
+- **包重命名**：npm 包名由 `dsh-bundle-antigravity-host` 改为 `dsh-google-one`（与仓库同名）；`cordis.patch.yml` 组件行、客户端 package-face、`PACKAGE_NAME` 常量、测试与文档引用同步更新；provider / 内部插件 ID 不变。Vertex 计价缓存目录随之改为 `~/.cache/dsh-google-one/`。锁文件同步至 0.2.0 依赖集，并移除 0.2.0 遗留的未使用 ACP 测试助手（`tests/helpers/fake-acp-agent.ts`、`fake-subprocess.ts`）。
+- **适配 DSH Core `0.2.3-alpha.3`**：peer 范围并入 `>=0.2.3-alpha.3 <0.2.4-0` 与 Cordis `~4.2.0-alpha.2`；开发基准升至 DSH NEXT 2.0.25-next 内置的 Core `0.2.3-alpha.3` / Cordis `4.2.0-alpha.2`；`@deepseek-ai/schemastery` 对齐 `~3.20.0-alpha.2` 消除类型双实例（TS2742）。`npm run check` 全绿（27 文件 / 308 项）。
 - **移除 ACP 与代理模式**：不再包含官方 `agy` 进程管理、私有 loopback MCP 工具桥、OAuth 反代直连与 agy 线身份传输。删除的配置字段：`acpEnabled`、`proxyMode`、`autoWarmup`、`binaryPath`、`autoDownload`、`acpVersion`、`extraArgs`、`agyCliPath`、`requestTimeoutMs`、`handshakeTimeoutMs`、`authTimeoutMs`、`promptTimeoutMs`、`promptByteBudget`、`toolCatalogByteBudget`、`bridgeParkSettleMs`、`maxConcurrentSessions`、`queueTimeoutMs`、`reuseSessions`、`resumeSessions`、`keepProcessAfterCancel`、`cancelGraceMs`、`idleRecycleMs`、`cliQuotaEnabled`。旧配置里残留这些键会被忽略，不报错也不出现在设置页。移除原因是 Google 现行政策把消费级账号经第三方客户端或反代调用 Antigravity / agy 列为违规（2026-11 起出现 `403 TOS_VIOLATION` 与账号停用），来源见 README 顶部说明。
 - **Host 行只投影设置总线**：`llm-antigravity-acp` 不再注册生成路由、不 spawn 任何进程、不持有登录态，只把即时配置投影成 `antigravityAistudioSettings` / `antigravityVertexSettings` 两条设置总线。生成路由由 `aistudio` / `vertex-ai` / `colab` 三个组件行各自注册。
 - **Vertex AI：生成请求补 `x-goog-user-project` 头**：生成与目录请求都带上项目头，避免在共享项目 / 多项目场景下把配额算到错误项目上。
@@ -29,9 +31,9 @@
 - **代理模式**：开关前显示 Google 服务条款和账号暂停或终止风险，并提供官方条款链接。
 - **AI Studio / Vertex AI**：模型行新增「参数」与兼容性信息，可保存上下文预算、默认输出上限、停止序列，以及型号支持的思考深度或温度；会话显式选择优先。
 - **代理 / ACP 编排**：修复规划超时降级、工具续轮签名、重复输入与失败预算、映射容量一致性，以及 ACP 换连接后的计划和预算。关闭编排后，已选中的旧会话直接走执行器。
-- **ACP 私有 MCP 桥**：注册名由 `dsh-tools` 缩为 `dsh`，[#26](https://github.com/KouzakiUmi/dsh-antigravity-acp/issues/26) 报告中的拼接工具名由 65 字符降为 59；原工具名与 schema 不变。升级后旧的带工具会话按 DSH 历史重建，不继续载入按旧桥名缓存的 schema。
-- **界面语言**：插件设置和额度药丸跟随 DSH 的语言设置，切换语言时保留未保存的模型设置；支持简体中文，其他语言显示英文。原生模型选择器的 ACP 思考档位与代理模式统一为 `Low / Medium / High`，档位 ID 不变。见 [PR #27](https://github.com/KouzakiUmi/dsh-antigravity-acp/pull/27)。
-- **ACP 工具调用**：识别 Antigravity CLI 1.5.15+ 的 MCP 权限提示格式，兼容服务器名带 8 位小写十六进制后缀的写法。权限提示中的工具摘要不参与参数预检或执行；实际参数仍由私有 MCP 桥转交 DSH。见 [PR #28](https://github.com/KouzakiUmi/dsh-antigravity-acp/pull/28)。
+- **ACP 私有 MCP 桥**：注册名由 `dsh-tools` 缩为 `dsh`，[#26](https://github.com/KouzakiUmi/dsh-google-one/issues/26) 报告中的拼接工具名由 65 字符降为 59；原工具名与 schema 不变。升级后旧的带工具会话按 DSH 历史重建，不继续载入按旧桥名缓存的 schema。
+- **界面语言**：插件设置和额度药丸跟随 DSH 的语言设置，切换语言时保留未保存的模型设置；支持简体中文，其他语言显示英文。原生模型选择器的 ACP 思考档位与代理模式统一为 `Low / Medium / High`，档位 ID 不变。见 [PR #27](https://github.com/KouzakiUmi/dsh-google-one/pull/27)。
+- **ACP 工具调用**：识别 Antigravity CLI 1.5.15+ 的 MCP 权限提示格式，兼容服务器名带 8 位小写十六进制后缀的写法。权限提示中的工具摘要不参与参数预检或执行；实际参数仍由私有 MCP 桥转交 DSH。见 [PR #28](https://github.com/KouzakiUmi/dsh-google-one/pull/28)。
 
 ## 0.1.56 · 2026-11-28
 
@@ -360,6 +362,6 @@
 
 ## 0.1.23 · 2026-10-22
 
-- 版本由 [`1d81265`](https://github.com/KouzakiUmi/dsh-antigravity-acp/commit/1d81265) 发布准备提交确定。
-- 前置 [`d4c6e91`](https://github.com/KouzakiUmi/dsh-antigravity-acp/commit/d4c6e91) 补充 npm provenance 所需仓库声明，前置 [`8b81df5`](https://github.com/KouzakiUmi/dsh-antigravity-acp/commit/8b81df5) 修复跨平台发布 CI。
+- 版本由 [`1d81265`](https://github.com/KouzakiUmi/dsh-google-one/commit/1d81265) 发布准备提交确定。
+- 前置 [`d4c6e91`](https://github.com/KouzakiUmi/dsh-google-one/commit/d4c6e91) 补充 npm provenance 所需仓库声明，前置 [`8b81df5`](https://github.com/KouzakiUmi/dsh-google-one/commit/8b81df5) 修复跨平台发布 CI。
 - 保留既有 GitHub Actions 手动发布到 npm 的流程；后续功能加固归入 0.1.24，不追溯写入旧 npm 版本。

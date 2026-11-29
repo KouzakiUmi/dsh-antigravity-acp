@@ -107,7 +107,7 @@ describe('宿主兼容性声明', () => {
 
   it('覆盖已对齐的 Core 与同一发布线，不接受旧核心和下一补丁预发布', () => {
     for (const [name, range] of peers) {
-      for (const version of [coreBaseline, '0.2.2-rc.6', '0.2.2']) {
+      for (const version of [coreBaseline, '0.2.2-rc.6', '0.2.2', '0.2.3-alpha.4', '0.2.3']) {
         expect(satisfies(version, range), `${name} 应满足 ${version}`).toBe(true)
       }
       for (const version of ['0.2.1', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.3-alpha.2', '0.3.0']) {
