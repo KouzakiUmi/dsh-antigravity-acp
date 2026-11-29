@@ -50,8 +50,6 @@ window.__ModuleLoader__.load({
      * 框只会得到「值不是真值、保存整批失败」，所以这里只在卡片上给出指引，实际
      * 修改走插件的普通配置编辑器，保存后由宿主重载生效。
      */
-    // 普通配置字段已全部移除：本插件不再有需要重载宿主的配置项。
-    const PLAIN_FIELD_LABELS = []
 
     /** 逐模型设置：键是 DSH 选择器里的模型 ID，值是开关、默认档位、显示名与官方 ID 映射。 */
     const OVERRIDES_KEY = 'modelOverrides'
@@ -200,54 +198,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 已知家族的内置显示名：只给「已配置但不在当前目录」的补行兜底，
-     * 目录条目始终用目录自带的名字。表由退役表派生，不另抄一份。
-     */
-    const KNOWN_FAMILY_NAMES = new Map(MODEL_RETIREMENTS.map((entry) => [entry.familyId, entry.name]))
-    function fallbackModelName(id) {
-      return KNOWN_FAMILY_NAMES.get(retirementFamilyKey(id)) ?? id
-    }
-    /**
-     * 已配置但不在当前目录的 ID 是否进本卡片的模型编辑器：AI Studio（aistudio- 前缀）
-     * 与 Vertex AI（vertex-ai- 前缀）各有专属模型表，其键留在配置里由该路由自行消费。
-     */
-    function belongsToCard(id) {
-      return !id.startsWith('aistudio-') && !id.startsWith(VERTEX_MODEL_PREFIX)
-    }
-    /**
-     * 目录条目 + 已配置但当前目录没有的 ID + 退役表内置家族，都要能在此编辑。
-     * 官方下线日已过的家族不在此列：观测行、补行与残留配置键一律跳过，配置键由
-     * reload 从草稿移出、随保存删除。不属于本卡片的已配置 ID（AI Studio / Vertex AI）
-     * 也不补行（见 belongsToCard），配置键原样保留。
-     */
-    function modelRows(models, overrides) {
-      const rows = models.filter(({ id }) => belongsToCard(id) && !isNonChatModel(id) && !isRetiredModel(id)).map(({ id, name, inputModalities, contextWindow, maxOutputTokens, contextWindowSource }) => {
-        const retiring = retirementForModel(id)
-        return { id, name, inputModalities, contextWindow, maxOutputTokens, contextWindowSource, inCatalog: true, ...(retiring ? { retiring } : {}) }
-      })
-      const known = new Set(rows.map((row) => row.id))
-      // 按家族去重：同一退役家族只要已有任意档位/前缀的观测行在场，就不再补行，
-      // 避免 gpt-oss（真实键带档位后缀）出现重复死行。
-      const presentFamilies = new Set(rows.map((row) => retirementFamilyKey(row.id)))
-      for (const retiring of MODEL_RETIREMENTS) {
-        if (isNonChatModel(retiring.familyId) || isRetired(retiring) || presentFamilies.has(retiring.familyId)) continue
-        // 补行用裸家族 id。
-        const id = retiring.familyId
-        if (!known.has(id)) {
-          rows.push({ id, name: retiring.name, inCatalog: false, retiring })
-          known.add(id)
-        }
-      }
-      // 按服务端原始值列键：只有默认值（如 enabled: true）的已配置 ID 也要能在此编辑。
-      for (const id of Object.keys(rawOverrides(overrides))) {
-        // 专属路由的键（aistudio- / vertex-ai- 前缀）不补行，它们各有自己的模型表。
-        if (known.has(id) || isNonChatModel(id) || isRetiredModel(id) || !belongsToCard(id)) continue
-        rows.push({ id, name: fallbackModelName(id), inCatalog: false, retiring: retirementForModel(id) })
-      }
-      return rows
-    }
-
-    /**
      * AI Studio 模型行：独立路由（aistudio- 前缀），不进本卡片的模型编辑器，
      * 无退役家族补行。目录行来自实时发现；已配置但不在目录的 aistudio- 键补行。
      */
@@ -364,18 +314,6 @@ window.__ModuleLoader__.load({
           : h(TextField, { key: field.key, field, value: draft[field.key], disabled, invalid: dirtyKeys.includes(field.key) && field.numeric && !Number.isSafeInteger(draft[field.key]), onChange })
       }))
     }
-    function PlainConfigDisclosure({ labels }) {
-      const [open, setOpen] = React.useState(false)
-      return h('div', { className: 'agy-fold', role: 'group', 'aria-label': t('普通配置说明'), style: { border: '1px solid var(--agy-line)', borderRadius: '10px', background: 'color-mix(in srgb, currentColor 3%, transparent)', padding: '8px 12px', fontSize: '12px', lineHeight: 1.6 } },
-        h('button', { type: 'button', 'aria-expanded': open, onClick: () => setOpen((v) => !v), style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', width: '100%', padding: 0, border: 0, background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer', textAlign: 'left' } },
-          h('span', { style: { fontSize: '12.5px', fontWeight: 550 } }, (open ? '▾ ' : '▸ ') + t('普通配置（并发 / 二进制 / 超时）')),
-          h('small', { style: { fontSize: '11px', opacity: .58 } }, t('{count} 项', { count: labels.length }))),
-        h('div', { style: { display: open ? 'block' : 'none', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--agy-line)' } },
-          h('div', { className: 'agy-field-hint' }, t('请在插件配置编辑器中修改这些字段。保存后宿主会重载插件。')),
-          h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px', opacity: .75, fontSize: '11.5px' } },
-            ...labels.map((label) => h('li', { key: label }, t(label))))))
-    }
-    /** 紧凑列表行；完整 ID、输入能力、改名和映射集中在单条详情里。 */
     function RetirementBadge({ retiring }) {
       const monthDay = retiring.retireAt.slice(5)
       const retired = isRetired(retiring)
@@ -710,59 +648,11 @@ window.__ModuleLoader__.load({
     function AntigravitySettingsCard(props) {
       React.useSyncExternalStore(subscribeLocale, resolveLocale, resolveLocale)
       const remote = props.remote
-      const [account, setAccount] = React.useState(undefined)
-      const [models, setModels] = React.useState([])
-      const [modelBusy, setModelBusy] = React.useState(false)
-      const [modelMessage, setModelMessage] = React.useState('')
       const alive = React.useRef(true)
-      const modelVersion = React.useRef(0)
-      const accountVersion = React.useRef(0)
-      const polling = React.useRef(false)
-      const manualModelPull = React.useRef(false)
-      const pullModels = React.useCallback(async (force = false, reset = false) => {
-        if (!props.control || (!reset && manualModelPull.current)) return
-        const version = ++modelVersion.current
-        manualModelPull.current = force ? version : false
-        if (reset) setModels([])
-        setModelBusy(true)
-        if (force) setModelMessage(msg('正在拉取模型目录…'))
-        try {
-          const value = unwrap(await props.control('models', force ? { force: true } : undefined))
-          if (!alive.current || version !== modelVersion.current) return
-          setModels(value.models ?? [])
-          setModelMessage(value.status === 'error' ? value.message : '')
-        } catch (error) { if (alive.current && version === modelVersion.current) setModelMessage(error instanceof Error ? error.message : String(error)) }
-        finally {
-          if (manualModelPull.current === version) manualModelPull.current = false
-          if (alive.current && version === modelVersion.current) setModelBusy(false)
-        }
-      }, [props.control])
-      const accountAction = React.useCallback(async (action = 'status') => {
-        if (!props.control) return
-        if (action === 'status' && polling.current) return
-        const version = ++accountVersion.current
-        polling.current = version
-        try {
-          const value = unwrap(await props.control('account', { action }))
-          if (alive.current && version === accountVersion.current) setAccount(value)
-        } catch (error) { if (alive.current && version === accountVersion.current) setAccount({ state: 'error', message: error instanceof Error ? error.message : String(error) }) }
-        finally { if (polling.current === version) polling.current = false }
-      }, [props.control])
       React.useEffect(() => {
         alive.current = true
-        void accountAction('status')
-        void pullModels(false)
-        return () => { alive.current = false; ++modelVersion.current; ++accountVersion.current; manualModelPull.current = false; polling.current = false }
-      }, [accountAction, pullModels])
-      React.useEffect(() => {
-        const timer = setInterval(() => {
-          if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void accountAction('status')
-        }, 2000)
-        return () => clearInterval(timer)
-      }, [accountAction])
-      React.useEffect(() => {
-        if (account?.state === 'connected' || account?.runtime?.modelCatalogRevision !== undefined) void pullModels(false)
-      }, [account?.state, account?.runtime?.modelCatalogRevision, pullModels])
+        return () => { alive.current = false }
+      }, [])
       const [view, setView] = React.useState(undefined)
       const [registered, setRegistered] = React.useState(undefined)
       const [draft, setDraft] = React.useState({})
@@ -1035,8 +925,6 @@ window.__ModuleLoader__.load({
           setConflicts([])
           setStatus({ kind: 'ok', text: msg('已保存；进行中的会话不会被中断。') })
           await reload(true)
-          void accountAction('status')
-          void pullModels(true)
         } catch (cause) {
           if (!alive.current) return
           setStatus({ kind: 'error', text: cause instanceof Error ? cause.message : String(cause) })
@@ -1049,7 +937,7 @@ window.__ModuleLoader__.load({
             if (refreshAfterSave.current) { refreshAfterSave.current = false; void reload(true) }
           }
         }
-      }, [loading, writable, remote, reload, view, accountAction, pullModels])
+      }, [loading, writable, remote, reload, view])
 
       React.useEffect(() => {
         reload()
@@ -1065,8 +953,6 @@ window.__ModuleLoader__.load({
         }
       }, [reload, remote])
 
-      // 目录条目 + 已配置但目录里暂时没有的 ID：正在编辑的映射不能因为目录刷新而消失。
-      const rows = modelRows(models, draft[OVERRIDES_KEY])
       const aistudioRows = aistudioModelRows(aistudioModels, draft[OVERRIDES_KEY])
       const editingDisabled = loading || saving || !view || !writable
       const savedVertexScope = vertexScope(baseline.current)
@@ -1089,7 +975,7 @@ window.__ModuleLoader__.load({
       const fieldsFor = (group) => FIELDS.filter((field) => field.group === group)
       const fieldProps = { draft, dirtyKeys, conflicts, disabled: editingDisabled, editField }
        const tabsId = React.useId()
-       const pages = [['connection', t('连接')], ['models', t('模型')], ['aistudio', t('AI Studio')], ['vertex', 'Vertex AI'], ['advanced', t('高级')]]
+       const pages = [['aistudio', t('AI Studio')], ['vertex', 'Vertex AI']]
        const tabId = (id) => `agy-settings-tab-${tabsId}-${id}`
        const panelId = (id) => `agy-settings-page-${tabsId}-${id}`
        const pageProps = (id) => ({ id: panelId(id), role: 'tabpanel', 'aria-labelledby': tabId(id),
@@ -1132,25 +1018,6 @@ window.__ModuleLoader__.load({
         connectionSettingsDirty ? h(StatusNotice, { status: { kind: 'busy', text: t('请先保存网络设置，再连接或登录。') } }) : null,
          h('div', { role: 'tablist', 'aria-label': t('设置分页'), className: 'agy-tabs' }, ...pages.map(pageButton)),
 
-         h('div', pageProps('connection'),
-          h('section', { 'aria-label': t('网络与 CLI') },
-            h(SectionHeading, { title: t('网络与 CLI'), description: t('AI Studio 与 Vertex AI 出网共用这里的代理设置；留空继承宿主代理环境。') }),
-            h('div', { style: PANEL },
-              h(SettingsFields, { ...fieldProps, fields: fieldsFor('network') })))),
-
-         h('div', pageProps('models'),
-          h('section', { 'aria-label': t('模型列表') },
-            h(SectionHeading, { title: t('模型'),
-              action: h('button', { type: 'button', title: t('刷新模型目录'), 'aria-label': t('刷新模型目录'), 'aria-busy': modelBusy || undefined, style: { ...ACTION, minHeight: '26px', padding: '3px 10px', flex: '0 0 auto', whiteSpace: 'nowrap' }, disabled: modelBusy || !props.control, onClick: () => pullModels(true) }, t(modelBusy ? '正在刷新…' : '刷新')) }),
-            h(ModelOverrideList, { rows, overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride }),
-            // 清理说明从当前待删键派生：基线里有、草稿里没有的已退役键。
-            (() => {
-              const names = dirtyKeys.includes(OVERRIDES_KEY) ? retiredCleanupNames(baseline.current[OVERRIDES_KEY], draft[OVERRIDES_KEY]) : []
-              return names.length === 0 ? null
-                : h('p', { role: 'status', style: { margin: 0, fontSize: '11.5px', lineHeight: 1.5, color: '#946200' } }, t('{names} 已过官方下线日，不再列入模型列表；保存后移除其模型设置。', { names: names.join(t('、')) }))
-            })(),
-            modelMessage ? h('p', { role: 'status', style: { fontSize: '11.5px', lineHeight: 1.5, opacity: .66, margin: '6px 0 0', overflowWrap: 'anywhere' } }, t(modelMessage)) : null)),
-
          h('div', pageProps('aistudio'),
           h('section', { 'aria-label': t('AI Studio') },
             h(SectionHeading, { title: t('AI Studio') }),
@@ -1172,15 +1039,16 @@ window.__ModuleLoader__.load({
             h(SectionHeading, { title: 'Vertex AI', action: settingsPage === 'vertex' ? h('a', { href: 'https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth', target: '_blank', rel: 'noopener noreferrer', style: ACTION }, t('配置 ADC')) : null }),
               h('div', { style: PANEL }, h(SettingsFields, { ...fieldProps, fields: fieldsFor('vertex') }),
                 h('p', { className: 'agy-field-hint', style: { margin: '8px 0 0' } }, t('项目和区域留空时，优先读取 GOOGLE_CLOUD_*，其次读取 VERTEXAI_*；区域未设置时使用 global。')))),
+          h('section', { 'aria-label': t('网络与 CLI') },
+            h(SectionHeading, { title: t('网络与 CLI'), description: t('AI Studio 与 Vertex AI 出网共用这里的代理设置；留空继承宿主代理环境。') }),
+            h('div', { style: PANEL },
+              h(SettingsFields, { ...fieldProps, fields: fieldsFor('network') }))),
           h('section', { 'aria-label': t('Vertex AI 模型') },
              h(VertexCatalogAction, { key: `${savedVertexScope}:${vertexScopeDirty}`, readModels: props.readVertexModels,
                scope: savedVertexScope, scopeDirty: vertexScopeDirty, disabled: editingDisabled, mergeModels: mergeVertexModels }),
             h(ModelOverrideList, { rows: vertexModelRows(draft.vertexModels), overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
               emptyHint: '填写 Gemini 发布商模型 ID 后，这里会显示可编辑的模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' }))),
-
-         h('div', pageProps('advanced'),
-          h(PlainConfigDisclosure, { labels: PLAIN_FIELD_LABELS })))
-    }
+      )}
 
     const PANEL = { padding: '12px 14px', borderRadius: '12px', border: '1px solid color-mix(in srgb, currentColor 12%, transparent)', background: 'color-mix(in srgb, currentColor 4%, transparent)' }
     const SUMMARY = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', cursor: 'pointer', listStyle: 'none' }
@@ -1195,23 +1063,6 @@ window.__ModuleLoader__.load({
           timer = setTimeout(() => reject(new Error(message)), ms)
         }),
       ]).finally(() => clearTimeout(timer))
-    }
-
-    function makeControlReader(scope) {
-      return async (method, request) => {
-        if (!['account', 'models'].includes(method)) throw new Error(msg('不支持的设置操作'))
-        const deadline = Date.now() + 20_000
-        for (;;) {
-          const service = scope.get('remote.agyQuota')
-          if (typeof service?.[method] === 'function') {
-            const pending = service[method](request)
-            // 目录发现可能包含冷启动；各阶段超时由 Host 管理，客户端不另设更短的总期限。
-            return method === 'models' ? await pending : await withTimeout(pending, 60_000, msg('设置操作超时，请重试'))
-          }
-          if (Date.now() >= deadline) throw new Error(msg('设置控制服务未就绪，请确认 Host 与 Client 版本一致'))
-          await new Promise((resolve) => setTimeout(resolve, 500))
-        }
-      }
     }
 
     /** AI Studio 控制读取器：remote.agyAistudio 由 Host 的 AI Studio 行注册（目录 / 手动 key / 掩码状态）。 */
@@ -1433,7 +1284,6 @@ window.__ModuleLoader__.load({
           document.head.appendChild(style)
           return () => style.remove()
         }, 'antigravity: scoped control styles')
-        const control = makeControlReader(ctx)
         const aistudioControl = makeAistudioControlReader(ctx)
         const readVertexModels = makeVertexModelsReader(ctx)
         // 挂载本包贡献的 remote（幂等，随 fiber 一起 dispose）。挂载失败不影响其它卡片：
@@ -1456,7 +1306,7 @@ window.__ModuleLoader__.load({
                   id: 'antigravity-acp',
                   order: 42,
                   label: () => 'Antigravity',
-                  inject: () => ({ remote: ctx.remote, control, aistudioControl, readVertexModels }),
+                  inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels }),
                 },
                 AntigravitySettingsCard,
               ),

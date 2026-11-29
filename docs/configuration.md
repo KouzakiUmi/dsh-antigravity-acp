@@ -69,7 +69,7 @@
 
 插件设置跟随 DSH 的「语言」设置：选择中文时显示简体中文，其他语言使用英文。切换语言不修改插件配置，也不清空草稿。自定义 DSH Client 组合须包含 `@deepseek-ai/dsh-client-locale` 才会加载该界面。
 
-页面分为「连接 / 模型 / AI Studio / Vertex AI / 高级」五页。连接页放「网络与 CLI」分组（两条 HTTP 路由共用的 `proxyUrl` / `proxyBypass`）；模型页使用紧凑列表，支持搜索、启停筛选和筛选结果批量启用 / 隐藏，完整 ID、输入能力、显示名与上游映射在单条详情中编辑；AI Studio 与 Vertex AI 各有专属页（开关、凭据引用或项目 / 区域、专属模型表）；高级页只列出普通配置字段名作为指引。
+页面分为「AI Studio / Vertex AI」两页。AI Studio 与 Vertex AI 各有专属页（开关、凭据引用或项目 / 区域、专属模型表）；Vertex AI 页底部放「网络与 CLI」分组（两条 HTTP 路由共用的 `proxyUrl` / `proxyBypass`）。两条路由的模型表都支持搜索与启停筛选，完整 ID、输入能力、显示名与上游映射在单条详情中编辑。
 
 三张模型列表（模型页、AI Studio 页、Vertex AI 页）都将**启用项放在前面**，显示整理后的型号和单独的模型 ID。Gemini 1–3.x 等旧版默认关闭；AI Studio 与 Vertex AI 默认只开 Gemini 4。可手动启用仍在目录里的旧版。图片生成、语音、音乐、视频和向量嵌入等专用型号不出现在聊天列表。
 

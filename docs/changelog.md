@@ -12,8 +12,9 @@
 - **Vertex AI：新增 `vertexServiceAccountKey`**：可直接填服务账号密钥文件路径（JSON）。留空走原 ADC 查找链（`GOOGLE_APPLICATION_CREDENTIALS` → gcloud 默认 `application_default_credentials.json` → `gcloud auth application-default print-access-token`）；填写后只使用该密钥，缺失、不可解析或换发失败直接报 AUTH 可读错误，不静默退回 ADC 或 gcloud。路径只存字符串，密钥内容不进设置 / 日志，token 只留内存。
 - **删除编排与附属功能**：`orchestrator`（`antigravity-orchestrator` 合成条目、planner → executor 两段式生成）与 `features`（`image-gen` 的 `agy_image_generate` 工具、规格 / 实现注册表）整体移除，`src/orchestrator/` 与 `src/features/` 不再存在。
 - **删除额度药丸与额度取数**：对话输入框旁的额度药丸、设置页「额度」页、`agyQuota` 的套餐额度与 AI Credits 取数全部移除；两条 API 路由的用量只保留 AI Studio 的本地内存计量（生成尝试、上游输入 token、最近限流）。
+- **设置页精简为两页**：移除全局「模型」页（ACP / 代理时代的模型目录与退役补行）、「连接」页与「高级」页；代理设置并入 Vertex AI 页底部的「网络与 CLI」分组。设置页只剩「AI Studio」与「Vertex AI」两个页签，不再有全局模型列表、连接状态、普通配置指引与额度面板。
 - **保留**：`modelOverrides`（含 `aistudio-` / `vertex-ai-` 前缀键）、`proxyUrl` / `proxyBypass`（两条 HTTP 路由出网仍用）、Colab 组件行与其 `executable` / `session` 配置。
-- **验证**：`npm run typecheck` 与 `npm run build` 通过；`npx vitest run` 为 25 文件 / 405 项，369 项通过、36 项失败，失败全部在 `tests/client-interaction.test.ts` 里仍针对已移除功能的旧用例（额度药丸、`proxyMode`、ACP / 代理切换、编排分组），清理属于 `tests/` 的后续改动。模块结构：`src/` 下只剩 `adapter/`、`aistudio/`、`client-i18n/`、`colab/`、`runtime/`、`vertex/`、`proxy/`，其中 `proxy/` 只剩 `gemini-stream` / `gemini-parts` / `transport`。真实 Vertex AI 生成与桌面 GUI 待实机验收。
+- **验证**：`npm run typecheck` 与 `npm run build` 通过；`npx vitest run` 为 25 文件 / 299 项全绿。模块结构：`src/` 下只剩 `adapter/`、`aistudio/`、`client-i18n/`、`colab/`、`runtime/`、`vertex/`、`proxy/`，其中 `proxy/` 只剩 `gemini-stream` / `gemini-parts` / `transport`。真实 Vertex AI 生成与桌面 GUI 待实机验收。
 
 ## 0.1.58 · 2026-11-29
 

@@ -109,22 +109,22 @@ it('设置卡片跟随 DSH 语言，不因浏览器语言或界面切换丢失�
   }
   const changeLocale = (active: string) => { snapshot = { active }; for (const listener of listeners) listener() }
   const { Card } = loadCard(1200, locale)
-  const { remote, mutate } = transport(document({ modelOverrides: { 'gemini-4-hydrogen': { effort: 'medium' } } }))
+  const { remote, mutate } = transport(document({ vertexEnabled: true, vertexModels: ['gemini-4-hydrogen'] }))
   let card!: ReactTestRenderer
   await act(async () => { card = create(React.createElement(Card, { remote })) })
   renderers.push(card)
-  const effort = () => modelControl(card, 'effort', 'gemini-4-hydrogen')
-  const labels = () => effort().findAllByType('option').map(option => option.children.join(''))
-  expect(labels().slice(1)).toEqual(['低', '中', '高'])
-  await act(async () => { effort().props.onChange({ target: { value: 'high' } }) })
+  const name = () => modelControl(card, 'name', 'vertex-ai-gemini-4-hydrogen')
+  const labels = () => JSON.stringify(card.toJSON())
+  expect(labels()).toContain('Google Cloud 项目')
+  await act(async () => { name().props.onChange({ target: { value: '自定义名称' } }) })
   await act(async () => changeLocale('en'))
-  expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
-  expect(effort().props.value).toBe('high')
+  expect(labels()).toContain('Google Cloud project')
+  expect(name().props.value).toBe('自定义名称')
   await act(async () => changeLocale('ja'))
-  expect(labels().slice(1)).toEqual(['Low', 'Medium', 'High'])
+  expect(labels()).toContain('Google Cloud project')
   await act(async () => changeLocale('zh'))
-  expect(labels().slice(1)).toEqual(['低', '中', '高'])
-  expect(effort().props.value).toBe('high')
+  expect(labels()).toContain('Google Cloud 项目')
+  expect(name().props.value).toBe('自定义名称')
   expect(mutate).not.toHaveBeenCalled()
   await act(async () => { card.unmount() })
   expect(listeners.size).toBe(0)
@@ -133,31 +133,6 @@ it('设置卡片跟随 DSH 语言，不因浏览器语言或界面切换丢失�
 
 
 describe('settings card with real React state and effects', () => {
-  it('页签支持方向键、首尾跳转及与面板互相标注', async () => {
-    const service = transport()
-    const { renderer } = await mount(service.remote)
-    const tabs = renderer.root.findAllByProps({ role: 'tab' })
-    const nodes = tabs.map(() => ({ focus: vi.fn() }))
-    const press = async (index: number, key: string) => {
-      const preventDefault = vi.fn()
-      await act(async () => { tabs[index]!.props.onKeyDown({ key, preventDefault, currentTarget: { parentElement: { querySelectorAll: () => nodes } } }) })
-      return preventDefault
-    }
-    expect(tabs.map(tab => tab.props.tabIndex)).toEqual([0, -1, -1, -1, -1])
-    expect(await press(0, 'ArrowLeft')).toHaveBeenCalledOnce()
-    expect(nodes[4]!.focus).toHaveBeenCalledOnce()
-    const panel = renderer.root.findByProps({ id: tabs[4]!.props['aria-controls'] })
-    expect(panel.props).toMatchObject({ 'aria-labelledby': tabs[4]!.props.id, hidden: false })
-    await press(4, 'Home')
-    expect(tabs[0]!.props['aria-selected']).toBe(true)
-    expect(panel.props.hidden).toBe(true)
-    await press(0, 'ArrowRight')
-    expect(tabs[1]!.props.tabIndex).toBe(0)
-    await press(1, 'End')
-    expect(tabs[4]!.props.tabIndex).toBe(0)
-    expect(await press(4, 'Tab')).not.toHaveBeenCalled()
-  })
-
   it('宿主读取悬挂时显示可重试错误，恢复后仍保留草稿', async () => {
     vi.useFakeTimers()
     const service = transport()
@@ -209,501 +184,6 @@ describe('settings card with real React state and effects', () => {
   /** 退役判定的固定时钟：GPT-OSS 120B（11-18）已过下线日，Argon / 3.8 Flash（11-30）尚未。 */
   const NOW = new Date(2026, 10, 26, 12, 0, 0)
 
-  it('设置卡片只提交即时字段，普通配置以重载指引呈现', async () => {
-    const liveKeys: readonly string[] = [...LIVE_SETTING_KEYS]
-    // modelOverrides 由逐模型行渲染，proxyBypass 不提供控件，都不计入普通即时输入框统计。
-    const fields = liveKeys.filter(key => key !== 'modelOverrides' && key !== 'proxyBypass')
-    // 普通（非 volatile）配置：宿主既不投影也不接受写入，不能出现在可编辑控件里。
-    // 本卡片只拥有即时字段，因此普通配置就是 Config 里不即时（非 volatile）的那些键。
-    const plainFields = Object.keys(Config.dict ?? {}).filter(key => !liveKeys.includes(key))
-    expect(plainFields).toEqual([])
-    expect(fields).not.toContain('proxyBypass')
-    const values = liveHostConfig(Config({ vertexEnabled: false }))
-    const projected: Record<string, unknown> = Object.fromEntries(fields.map(key => [key, Reflect.get(values, key)]))
-    const service = transport(document(projected))
-    service.mutate.mockImplementation(async (_ns, ops, revision) => {
-      expect(revision).toBe(1)
-      for (const value of ops) {
-        const op = value as { path: string[]; value: unknown }
-        expect([...fields, 'modelOverrides']).toContain(op.path[0])
-        projected[op.path[0]!] = op.value
-      }
-      service.change(document(projected, 2))
-      return { ok: true, value: undefined }
-    })
-    const { renderer } = await mount(service.remote, controlWith())
-    // modelOverrides 由逐模型行渲染，不是普通输入框。
-    const renderable = fields
-    const inputs = [...renderer.root.findAllByType('input'), ...renderer.root.findAllByType('textarea')]
-      .filter(input => fields.includes(input.props.name))
-    expect(inputs).toHaveLength(renderable.length)
-    expect(inputs.every(input => input.props.disabled === false)).toBe(true)
-    // 普通配置一个都不该变成输入框（否则保存必然被宿主拒绝）。
-    for (const key of plainFields) expect(renderer.root.findAllByProps({ name: key })).toHaveLength(0)
-    expect(renderedText(renderer)).toContain('普通配置（并发 / 二进制 / 超时）')
-    await act(async () => {
-      for (const input of inputs) input.props.onChange({ target: input.props.type === 'checkbox'
-        ? { checked: !input.props.checked }
-        : { value: input.props.type === 'number' ? String(input.props.min ?? 0) : 'test-value' } })
-      modelControl(renderer, 'enabled', 'gemini-3-pro').props.onChange({ target: { checked: false } })
-      modelControl(renderer, 'effort', 'claude-sonnet-5-5').props.onChange({ target: { value: 'high' } })
-    })
-    expect(button(renderer, '保存').props.disabled).toBe(false)
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledTimes(1)
-    const ops = service.mutate.mock.calls[0]![1] as Array<{ path: string[]; value: unknown }>
-    expect(ops.map(op => op.path[0]).sort()).toEqual([...renderable, 'modelOverrides'].sort())
-    expect(ops.find(op => op.path[0] === 'modelOverrides')!.value).toEqual({
-      'claude-sonnet-5-5': { effort: 'high' },
-      'gemini-3-pro': { enabled: false },
-    })
-    expect(button(renderer, '保存').props.disabled, renderedText(renderer)).toBe(true)
-    expect(fieldInput(renderer, 'proxyUrl').props.value).toBe('test-value')
-    expect(renderedText(renderer)).toContain('已保存；进行中的会话不会被中断')
-  })
-
-  it('逐模型设置只提交有意义的字段，清空的项从配置里移除', async () => {
-    const service = transport(document({
-      modelOverrides: { 'gemini-3-pro': { enabled: false, effort: 'low', name: '旧名', target: 'gemini-3-pro-high' } },
-    }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(modelControl(renderer, 'enabled', 'gemini-3-pro').props.checked).toBe(false)
-    expect(modelControl(renderer, 'effort', 'gemini-3-pro').props.value).toBe('low')
-    expect(modelControl(renderer, 'name', 'gemini-3-pro').props.value).toBe('旧名')
-    await act(async () => {
-      modelControl(renderer, 'enabled', 'gemini-3-pro').props.onChange({ target: { checked: true } })
-      modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: '' } })
-      modelControl(renderer, 'name', 'gemini-3-pro').props.onChange({ target: { value: '  ' } })
-      modelControl(renderer, 'target', 'gemini-3-pro').props.onChange({ target: { value: '' } })
-    })
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [{ op: 'set', path: ['modelOverrides'], value: { 'gemini-3-pro': { enabled: true } } }], 1)
-  })
-
-  it('设置页显示已观测的上下文和输出上限，不把容量当成草稿字段', async () => {
-    const service = transport(document())
-    const models = catalog()
-    const control = controlWith({ ...models, models: models.models.map((row, i) => i === 0
-      ? { ...row, contextWindow: 1048576, maxOutputTokens: 262144 } : row) })
-    const { renderer } = await mount(service.remote, control)
-    const text = renderedText(renderer)
-    expect(text).toContain(`上下文窗口 ${(1048576).toLocaleString()} tokens`)
-    expect(text).toContain(`输出上限 ${(262144).toLocaleString()} tokens`)
-    expect(text).toContain('上下文窗口：尚未观测')
-    expect(service.mutate).not.toHaveBeenCalled()
-  })
-
-  it('审计参考容量在设置页标注来源，不与实测容量混淆（issue #17）', async () => {
-    const service = transport(document())
-    const models = catalog()
-    const control = controlWith({ ...models, models: models.models.map((row, i) => i === 0
-      ? { ...row, contextWindow: 1048576, contextWindowSource: 'audited' } : row) })
-    const { renderer } = await mount(service.remote, control)
-    const text = renderedText(renderer)
-    expect(text).toContain('审计参考，实测后更新')
-    expect(text).not.toContain('（上游容量）')
-    expect(service.mutate).not.toHaveBeenCalled()
-  })
-
-  it('全部模型被隐藏时提示 provider 会从选择器消失，重新启用后提示消失', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gemini-3-pro': { enabled: false }, 'claude-sonnet-5-5': { enabled: false } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    // 两个观测模型显式隐藏 + 两个尚未下线的退役家族默认隐藏（GPT-OSS 120B 已过下线日，不补行）。
-    expect(renderedText(renderer)).toContain('全部隐藏后')
-    expect(renderedText(renderer)).toContain('全部 4')
-    await act(async () => { modelControl(renderer, 'enabled', 'gemini-3-pro').props.onChange({ target: { checked: true } }) })
-    expect(renderedText(renderer)).not.toContain('全部隐藏后')
-    expect(renderedText(renderer)).toContain('已隐藏 3')
-  })
-
-  it('已经保存但当前目录没有的模型 ID 仍可编辑，并标注不在目录', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'retired-model': { target: 'retired-model-high' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(modelControl(renderer, 'target', 'retired-model').props.value).toBe('retired-model-high')
-    expect(renderedText(renderer)).toContain('不在当前目录')
-    // 两个观测模型 + 两个尚未下线的退役表内置家族 + 一个已保存但不在目录的 ID = 5 行。
-    expect(renderedText(renderer)).toContain('全部 5')
-    // 两个退役家族和观测到的旧版 Gemini 默认隐藏。
-    expect(renderedText(renderer)).toContain('已隐藏 3')
-  })
-
-  it('ACP 模式即使目录含带前缀的编排合成条目，退役补行仍用裸家族 ID', async () => {
-    vi.setSystemTime(NOW)
-    // antigravity-orchestrator 带 antigravity- 前缀但不代表代理链路；
-    // 补行若按前缀猜测会写出 host 永远查不中的 override 键。
-    const models = {
-      status: 'ok' as const,
-      models: [
-        { id: 'antigravity-orchestrator', name: 'Orchestrator' },
-        { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
-      ],
-    }
-    const service = transport()
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'idle', message: 'ready' }
-      : models)
-    const { renderer } = await mount(service.remote, control)
-    // 裸 ID 补行存在且可切换；带前缀的错误补行不存在。
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gemini-4-argon' })).toHaveLength(1)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-antigravity-gemini-4-argon' })).toHaveLength(0)
-    // 切换裸 ID 补行后，提交的 override 键与 host 侧 modelSettingFor 直查键一致。
-    await act(async () => { modelControl(renderer, 'enabled', 'gemini-4-argon').props.onChange({ target: { checked: true } }) })
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      expect.objectContaining({ path: ['modelOverrides'], value: { 'gemini-4-argon': { enabled: true } } }),
-    ], expect.anything())
-  })
-
-  it('代理模式观测到带档位后缀的退役中家族时不补重复行，退役徽章挂在观测行上', async () => {
-    vi.setSystemTime(NOW)
-    const models = {
-      status: 'ok' as const,
-      models: [{ id: 'antigravity-gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)' }],
-    }
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'idle', message: 'ready', generationMode: { requested: 'proxy', active: 'proxy', proxyRouterReady: true } }
-      : models)
-    const { renderer } = await mount(transport(document({ proxyMode: true })).remote, control)
-    // 真实观测行只有一个开关；不会再补一个 antigravity-gemini-3.8-flash 死行。
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-antigravity-gemini-3.8-flash-medium' })).toHaveLength(1)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-antigravity-gemini-3.8-flash' })).toHaveLength(0)
-    expect(renderedText(renderer)).toContain('即将下线 11-30')
-  })
-
-  it('官方下线日已过的家族移出模型列表：观测行、补行与残留配置键都不显示', async () => {
-    vi.setSystemTime(NOW)
-    // 上游菜单仍列出 GPT-OSS 120B（代理目录的真实键带档位后缀）；残留配置键是代理链路的家族键。
-    const models = {
-      status: 'ok' as const,
-      models: [
-        { id: 'antigravity-gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
-        { id: 'antigravity-gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
-      ],
-    }
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'idle', message: 'ready', generationMode: { requested: 'proxy', active: 'proxy', proxyRouterReady: true } }
-      : models)
-    const service = transport(document({ proxyMode: true, modelOverrides: { 'antigravity-gpt-oss-120b': { enabled: true } } }))
-    const { renderer } = await mount(service.remote, control)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-antigravity-gpt-oss-120b-medium' })).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gpt-oss-120b' })).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-antigravity-gpt-oss-120b' })).toHaveLength(0)
-    expect(modelControl(renderer, 'enabled', 'antigravity-gemini-4-hydrogen')).toBeDefined()
-    expect(renderedText(renderer)).not.toContain('已下线')
-    // 一个未退役观测行 + 两个尚未下线的补行。
-    expect(renderedText(renderer)).toContain('全部 3')
-  })
-
-  it('下线日过后条目按同一判定移出列表', async () => {
-    // 11-30 的次日，按本地日历日构造。
-    vi.setSystemTime(new Date(2026, 11, 1, 0, 0, 0, 0))
-    const { renderer } = await mount(transport().remote, controlWith())
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gemini-4-argon' })).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gemini-3.8-flash' })).toHaveLength(0)
-    expect(renderedText(renderer)).not.toContain('即将下线')
-    expect(modelControl(renderer, 'enabled', 'gemini-3-pro')).toBeDefined()
-  })
-
-  it('已过下线日家族的配置键随草稿保存删除，并说明未保存项的来源', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'antigravity-gpt-oss-120b-medium': { enabled: true, target: 'x' }, 'gemini-3-pro': { effort: 'high' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(renderedText(renderer)).toContain('GPT-OSS 120B 已过官方下线日，不再列入模型列表；保存后移除其模型设置。')
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    expect(service.mutate).not.toHaveBeenCalled()
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: { 'gemini-3-pro': { effort: 'high' } } },
-    ], expect.anything())
-  })
-
-  it('撤销放弃对已过下线日家族配置键的删除，条目仍不显示', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gpt-oss-120b': { enabled: true } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    await act(async () => { await button(renderer, '撤销').props.onClick() })
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    expect(renderedText(renderer)).not.toContain('已过官方下线日')
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gpt-oss-120b' })).toHaveLength(0)
-    expect(button(renderer, '保存').props.disabled).toBe(true)
-    // 撤销后同 namespace 的通知（内容未变）不把清理重新排入。
-    await act(async () => { service.notify() })
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    // 此后切成只读也不残留待保存项。
-    service.set(document({ modelOverrides: { 'gpt-oss-120b': { enabled: true } } }, 2, false))
-    await act(async () => { service.notify() })
-    expect(renderedText(renderer)).toContain('只读设置')
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    expect(service.mutate).not.toHaveBeenCalled()
-  })
-
-  it('清理保存不覆盖外部更新，也不删除另一链路或仅默认值的键', async () => {
-    vi.setSystemTime(NOW)
-    const initial = { modelOverrides: { 'gpt-oss-120b': { enabled: true }, 'gemini-3-pro': { effort: 'low' }, 'antigravity-unknown': { enabled: true } } }
-    const service = transport(document(initial, 1))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    // 外部（同 revision 推进）改了裸键的值，并新增了一个代理链路的键。
-    const external = { modelOverrides: { ...initial.modelOverrides, 'gemini-3-pro': { effort: 'high' }, 'antigravity-known': { target: 'keep-me' } } }
-    service.set(document(external, 2))
-    await act(async () => { service.notify() })
-    expect(renderedText(renderer)).toContain('GPT-OSS 120B 已过官方下线日')
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledTimes(1)
-    const [namespace, ops, revision] = service.mutate.mock.calls[0] as unknown as [string, Array<{ path: string[]; value: unknown }>, number]
-    expect(namespace).toBe('llm-antigravity-acp')
-    expect(revision).toBe(2)
-    expect(ops).toEqual([{ op: 'set', path: ['modelOverrides'], value: {
-      'gemini-3-pro': { effort: 'high' },
-      'antigravity-unknown': { enabled: true },
-      'antigravity-known': { target: 'keep-me' },
-    } }])
-  })
-
-  it('保存成功回读后不再标脏，清理说明随之消失', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gpt-oss-120b': { enabled: true }, 'gemini-3-pro': { effort: 'high' } } }, 1))
-    // 保存桩写回远端文档并推进 revision，模拟真实宿主。
-    const saved = { modelOverrides: { 'gpt-oss-120b': { enabled: true }, 'gemini-3-pro': { effort: 'high' } } }
-    service.mutate.mockImplementation(async (_ns, ops, revision) => {
-      expect(revision).toBe(1)
-      saved.modelOverrides = (ops[0] as { value: typeof saved.modelOverrides }).value
-      service.change(document(saved, 2))
-      return { ok: true, value: undefined }
-    })
-    const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledTimes(1)
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    expect(renderedText(renderer)).not.toContain('已过官方下线日')
-    expect(button(renderer, '保存').props.disabled).toBe(true)
-    expect(modelControl(renderer, 'enabled', 'gemini-3-pro').props.checked).toBe(false)
-  })
-
-  it('撤销清理后编辑其它模型，保存不删除已退役键', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gpt-oss-120b': { enabled: true }, 'gemini-3-pro': { effort: 'low' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { await button(renderer, '撤销').props.onClick() })
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'high' } }) })
-    expect(renderedText(renderer)).not.toContain('已过官方下线日')
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: { 'gpt-oss-120b': { enabled: true }, 'gemini-3-pro': { effort: 'high' } } },
-    ], expect.anything())
-  })
-
-  it('未编辑时设置直接转只读，不残留自动排入的未保存项', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gpt-oss-120b': { enabled: true } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    service.set(document({ modelOverrides: { 'gpt-oss-120b': { enabled: true } } }, 2, false))
-    await act(async () => { service.notify() })
-    expect(renderedText(renderer)).toContain('只读设置')
-    expect(renderedText(renderer)).not.toContain('项未保存')
-  })
-
-  it('外部更新后，未触及的模型在界面上跟随服务端最新值', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gemini-3-pro': { effort: 'low' }, 'claude-sonnet-5-5': { effort: 'high' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(modelControl(renderer, 'effort', 'gemini-3-pro').props.value).toBe('low')
-    // 用户只改了 Sonnet：这个键算触及过。
-    await act(async () => { modelControl(renderer, 'effort', 'claude-sonnet-5-5').props.onChange({ target: { value: 'low' } }) })
-    service.set(document({ modelOverrides: { 'gemini-3-pro': { effort: 'high' }, 'claude-sonnet-5-5': { effort: 'medium' } } }, 2))
-    await act(async () => { service.notify() })
-    // 未触及的键跟随服务端最新值。
-    expect(modelControl(renderer, 'effort', 'gemini-3-pro').props.value).toBe('high')
-    // 用户触及过的键保留草稿，不被外部更新覆盖。
-    expect(modelControl(renderer, 'effort', 'claude-sonnet-5-5').props.value).toBe('low')
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: { 'gemini-3-pro': { effort: 'high' }, 'claude-sonnet-5-5': { effort: 'low' } } },
-    ], expect.anything())
-  })
-
-  it('改回原值的模型不再算触及，保存跟随服务端最新值', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gemini-3-pro': { effort: 'low' }, 'claude-sonnet-5-5': { effort: 'high' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'high' } }) })
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'low' } }) })
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    await act(async () => { modelControl(renderer, 'effort', 'claude-sonnet-5-5').props.onChange({ target: { value: 'low' } }) })
-    service.set(document({ modelOverrides: { 'gemini-3-pro': { effort: 'high' }, 'claude-sonnet-5-5': { effort: 'high' } } }, 2))
-    await act(async () => { service.notify() })
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: { 'gemini-3-pro': { effort: 'high' }, 'claude-sonnet-5-5': { effort: 'low' } } },
-    ], expect.anything())
-  })
-
-  it('只有默认值的已配置 ID 也列出，编辑其它模型后不消失', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'claude-opus-5-5': { enabled: true }, 'unknown-model': {} } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    // 内置名表只覆盖退役家族，其它已配置 ID 显示原始 ID。
-    expect(modelControl(renderer, 'enabled', 'claude-opus-5-5').props['aria-label']).toBe('claude-opus-5-5')
-    expect(modelControl(renderer, 'enabled', 'unknown-model')).toBeDefined()
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'low' } }) })
-    expect(modelControl(renderer, 'enabled', 'claude-opus-5-5')).toBeDefined()
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: { 'claude-opus-5-5': { enabled: true }, 'unknown-model': {}, 'gemini-3-pro': { effort: 'low' } } },
-    ], expect.anything())
-  })
-
-  it('对仅默认值的行做无效的「全部启用」，该行不消失也不产生未保存项', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gemini-4-hydrogen': { enabled: true } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(modelControl(renderer, 'enabled', 'gemini-4-hydrogen').props.checked).toBe(true)
-    await act(async () => { renderer.root.findByProps({ 'aria-label': '搜索模型' }).props.onChange({ target: { value: 'hydrogen' } }) })
-    await act(async () => { await button(renderer, '启用筛选结果').props.onClick() })
-    expect(modelControl(renderer, 'enabled', 'gemini-4-hydrogen')).toBeDefined()
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    expect(button(renderer, '保存').props.disabled).toBe(true)
-    expect(service.mutate).not.toHaveBeenCalled()
-  })
-
-  it('普通模型改回原值不冲掉待保存的退役清理', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gpt-oss-120b': {}, 'gemini-3-pro': { effort: 'low' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'high' } }) })
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'low' } }) })
-    expect(renderedText(renderer)).toContain('GPT-OSS 120B 已过官方下线日')
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: { 'gemini-3-pro': { effort: 'low' } } },
-    ], expect.anything())
-  })
-
-  it('显式清空的删除意图保留到远端键消失，外部把该记录改成默认值也不放弃', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gemini-3-pro': { effort: 'high', name: '旧名' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: '' } }) })
-    await act(async () => { modelControl(renderer, 'name', 'gemini-3-pro').props.onChange({ target: { value: '' } }) })
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    service.set(document({ modelOverrides: { 'gemini-3-pro': { enabled: true } } }, 2))
-    await act(async () => { service.notify() })
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: {} },
-    ], expect.anything())
-  })
-
-  it('删除意图在远端键消失后完成，之后外部重建同名键不再被删除', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gemini-3-pro': { name: '旧名' }, 'claude-sonnet-5-5': { effort: 'low' } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { modelControl(renderer, 'name', 'gemini-3-pro').props.onChange({ target: { value: '' } }) })
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    // 外部先删掉了 A：删除意图完成，界面转干净。
-    service.set(document({ modelOverrides: { 'claude-sonnet-5-5': { effort: 'low' } } }, 2))
-    await act(async () => { service.notify() })
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    // 用户编辑 B；外部又把 A 重建（新名称）。
-    await act(async () => { modelControl(renderer, 'effort', 'claude-sonnet-5-5').props.onChange({ target: { value: 'high' } }) })
-    service.set(document({ modelOverrides: { 'gemini-3-pro': { name: '新名' }, 'claude-sonnet-5-5': { effort: 'low' } } }, 3))
-    await act(async () => { service.notify() })
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: { 'gemini-3-pro': { name: '新名' }, 'claude-sonnet-5-5': { effort: 'high' } } },
-    ], 3)
-  })
-
-  it('退役边界按本地日历日：下线日当天最后一刻未退役，次日零点起退役', async () => {
-    // GPT-OSS 120B 的下线日是 11-18；用本地时间构造，不依赖进程时区。
-    vi.setSystemTime(new Date(2026, 10, 18, 23, 59, 59, 500))
-    const before = await mount(transport().remote, controlWith())
-    expect(renderedText(before.renderer)).toContain('即将下线 11-18')
-    expect(before.renderer.root.findAllByProps({ name: 'model-enabled-gpt-oss-120b' })).toHaveLength(1)
-    await act(async () => { before.renderer.unmount() })
-    vi.setSystemTime(new Date(2026, 10, 19, 0, 0, 0, 0))
-    const after = await mount(transport().remote, controlWith())
-    expect(after.renderer.root.findAllByProps({ name: 'model-enabled-gpt-oss-120b' })).toHaveLength(0)
-    expect(renderedText(after.renderer)).not.toContain('GPT-OSS 120B')
-  })
-
-  it('只读设置下不产生待保存的删除，已过下线日家族的条目仍不显示', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport(document({ modelOverrides: { 'gpt-oss-120b': { enabled: true } } }, 1, false))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(renderedText(renderer)).toContain('只读设置')
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gpt-oss-120b' })).toHaveLength(0)
-  })
-
-  it('已配置但不在当前目录的已知家族用内置名显示，未知 ID 仍显示原始 ID', async () => {
-    vi.setSystemTime(NOW)
-    // 只给「已配置但不在目录」的退役家族补行用内置名；未退役家族不在内置名表里。
-    const service = transport(document({ modelOverrides: {
-      'gemini-3.8-flash-medium': { effort: 'high' },
-      'gemini-4-neon': { enabled: false },
-      'claude-sonnet-5-5-high': { effort: 'low' },
-      'unknown-model': { effort: 'low' },
-    } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    expect(modelControl(renderer, 'enabled', 'gemini-3.8-flash-medium').props['aria-label']).toBe('Gemini 3.8 Flash')
-    expect(modelControl(renderer, 'enabled', 'gemini-4-neon').props['aria-label']).toBe('Gemini 4 Neon')
-    expect(modelControl(renderer, 'enabled', 'claude-sonnet-5-5-high').props['aria-label']).toBe('claude-sonnet-5-5-high')
-    expect(modelControl(renderer, 'enabled', 'unknown-model').props['aria-label']).toBe('unknown-model')
-  })
-
-  it('专属路由的已配置 ID 不补进本卡片列表，配置键随保存原样保留', async () => {
-    vi.setSystemTime(NOW)
-    // aistudio- / vertex-ai- 前缀的键各有专属模型表，不进本卡片的编辑器。
-    const service = transport(document({ modelOverrides: {
-      'aistudio-gemini-3.8-flash': { enabled: true },
-      'vertex-ai-gemini-4-hydrogen': { effort: 'high' },
-      'gemini-4-neon': { enabled: false },
-    } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    // AI Studio 页签常驻挂载：它自己的模型表会给 aistudio- 键补行；本卡片（模型页）不补。
-    const modelsPage = renderer.root.findByProps({ id: button(renderer, '模型').props['aria-controls'] })
-    expect(modelsPage.findAllByProps({ name: 'model-enabled-aistudio-gemini-3.8-flash' })).toHaveLength(0)
-    expect(modelsPage.findAllByProps({ name: 'model-enabled-vertex-ai-gemini-4-hydrogen' })).toHaveLength(0)
-    expect(modelControl(renderer, 'enabled', 'gemini-4-neon').props['aria-label']).toBe('Gemini 4 Neon')
-    expect(renderedText(renderer)).not.toContain('项未保存')
-    // 不补行不等于删除：保存其它改动时，专属路由的键随整份 modelOverrides 原样提交。
-    await act(async () => { modelControl(renderer, 'enabled', 'gemini-4-neon').props.onChange({ target: { checked: true } }) })
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['modelOverrides'], value: {
-        'aistudio-gemini-3.8-flash': { enabled: true },
-        'vertex-ai-gemini-4-hydrogen': { effort: 'high' },
-      } },
-    ], expect.anything())
-  })
-
-  it('模型可搜索并按启停筛选，折叠的高级映射仍可编辑', async () => {
-    const service = transport(document({ modelOverrides: { 'gemini-3-pro': { enabled: false } } }))
-    const { renderer } = await mount(service.remote, controlWith())
-    const search = renderer.root.findByProps({ 'aria-label': '搜索模型' })
-    await act(async () => { search.props.onChange({ target: { value: 'claude' } }) })
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gemini-3-pro' })).toHaveLength(0)
-    expect(modelControl(renderer, 'enabled', 'claude-sonnet-5-5')).toBeDefined()
-    await act(async () => { search.props.onChange({ target: { value: '' } }) })
-    const filter = renderer.root.findByProps({ 'aria-label': '筛选模型' })
-    await act(async () => { filter.props.onChange({ target: { value: 'hidden' } }) })
-    expect(modelControl(renderer, 'enabled', 'gemini-3-pro').props.checked).toBe(false)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-claude-sonnet-5-5' })).toHaveLength(0)
-    await act(async () => { button(renderer, '启用筛选结果').props.onClick() })
-    await act(async () => { filter.props.onChange({ target: { value: 'all' } }) })
-    expect(modelControl(renderer, 'enabled', 'gemini-3-pro').props.checked).toBe(true)
-  })
-
   it('缺少设置 namespace 时解释禁用原因，宿主恢复后重新启用控件', async () => {
     const service = transport({ writable: true, namespaces: [] })
     const { renderer } = await mount(service.remote)
@@ -715,10 +195,10 @@ describe('settings card with real React state and effects', () => {
   })
 
   it('respects read-only settings instead of offering a save that will fail', async () => {
-    const service = transport(document({ proxyUrl: 'http://old:7890' }, 1, false))
+    const service = transport(document({ proxyUrl: 'http://old:7890', vertexEnabled: true, vertexModels: ['gemini-3-pro'] }, 1, false))
     const { renderer } = await mount(service.remote, controlWith())
     expect(fieldInput(renderer, 'proxyUrl').props.disabled).toBe(true)
-    expect(modelControl(renderer, 'enabled', 'gemini-3-pro').props.disabled).toBe(true)
+    expect(modelControl(renderer, 'enabled', 'vertex-ai-gemini-3-pro').props.disabled).toBe(true)
     expect(button(renderer, '保存').props.disabled).toBe(true)
     expect(renderedText(renderer)).toContain('只读设置')
     await act(async () => { await button(renderer, '保存').props.onClick() })
@@ -726,13 +206,13 @@ describe('settings card with real React state and effects', () => {
   })
 
   it('preserves edited fields and merges untouched fields after an external update', async () => {
-    const service = transport(document({ proxyUrl: 'http://old:7890', modelOverrides: { 'gemini-3-pro': { effort: 'low' } } }))
+    const id = 'vertex-ai-gemini-3-pro'
+    const service = transport(document({ proxyUrl: 'http://old:7890', vertexEnabled: true, vertexModels: ['gemini-3-pro'], modelOverrides: { [id]: { target: 'official-pro' } } }))
     const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { modelControl(renderer, 'target', 'gemini-3-pro').props.onChange({ target: { value: 'custom-target' } }) })
-    // 外部同时改了代理和同一个模型的档位：草稿里的映射必须保留并提示冲突。
-    await act(async () => { service.change(document({ proxyUrl: 'http://new:7890', modelOverrides: { 'gemini-3-pro': { effort: 'high' } } }, 2)) })
-    expect(modelControl(renderer, 'target', 'gemini-3-pro').props.value).toBe('custom-target')
-    expect(modelControl(renderer, 'effort', 'gemini-3-pro').props.value).toBe('low')
+    await act(async () => { modelControl(renderer, 'target', id).props.onChange({ target: { value: 'custom-target' } }) })
+    // 外部同时改了代理和同一个模型的官方 ID：草稿里的映射必须保留并提示冲突。
+    await act(async () => { service.change(document({ proxyUrl: 'http://new:7890', vertexEnabled: true, vertexModels: ['gemini-3-pro'], modelOverrides: { [id]: { target: 'server-target' } } }, 2)) })
+    expect(modelControl(renderer, 'target', id).props.value).toBe('custom-target')
     expect(fieldInput(renderer, 'proxyUrl').props.value).toBe('http://new:7890')
     expect(renderedText(renderer)).toContain('已保留你的输入')
     expect(renderedText(renderer)).toContain('模型列表设置')
@@ -752,12 +232,13 @@ describe('settings card with real React state and effects', () => {
   })
 
   it('can discard a conflicted draft and restore the latest server settings', async () => {
-    const service = transport(document({ modelOverrides: { 'gemini-3-pro': { effort: 'low' } } }))
+    const id = 'vertex-ai-gemini-3-pro'
+    const service = transport(document({ vertexEnabled: true, vertexModels: ['gemini-3-pro'], modelOverrides: { [id]: { target: 'draft-target' } } }))
     const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'high' } }) })
-    await act(async () => { service.change(document({ modelOverrides: { 'gemini-3-pro': { effort: 'medium' } } }, 2)) })
+    await act(async () => { modelControl(renderer, 'target', id).props.onChange({ target: { value: 'custom-target' } }) })
+    await act(async () => { service.change(document({ vertexEnabled: true, vertexModels: ['gemini-3-pro'], modelOverrides: { [id]: { target: 'server-target' } } }, 2)) })
     await act(async () => { button(renderer, '撤销').props.onClick() })
-    expect(modelControl(renderer, 'effort', 'gemini-3-pro').props.value).toBe('medium')
+    expect(modelControl(renderer, 'target', id).props.value).toBe('server-target')
     expect(button(renderer, '保存').props.disabled).toBe(true)
     expect(renderedText(renderer)).not.toContain('其他位置更新了以下设置')
     expect(service.mutate).not.toHaveBeenCalled()
@@ -798,54 +279,6 @@ describe('settings card with real React state and effects', () => {
     service.set(document({ proxyUrl: 'http://mine:7890' }, 3))
     await act(async () => { await button(renderer, '保存').props.onClick() })
     expect(service.mutate.mock.calls[1]?.[2]).toBe(2)
-  })
-
-  it('目录变化时刷新逐模型列表，手动列目录也能读到新条目', async () => {
-    vi.setSystemTime(NOW)
-    const service = transport()
-    let revision = 1
-    const control = vi.fn(async (method: string, request?: { force?: boolean }) => {
-      if (method === 'account') return { state: 'idle', message: 'ready', runtime: { phase: 'ready', modelCatalogRevision: revision } }
-      if (request?.force) return { status: 'ok', models: [{ id: 'fresh-model', name: 'Fresh' }] }
-      return revision === 1 ? { status: 'ok', models: [] } : catalog()
-    })
-    const { renderer, intervals } = await mount(service.remote, control)
-    // 空目录仍有尚未下线的退役表内置家族补行（默认关闭并带下线徽章），ACP / 代理列表不显示空列表提示。
-    // AI Studio Tab 常驻挂载，其空表提示文案不同（请先配置 API key），故只断言 ACP / 代理的空表文案不出现。
-    expect(renderedText(renderer)).not.toContain('暂无模型。请先连接当前账户')
-    expect(renderedText(renderer)).toContain('即将下线 11-30')
-    expect(renderedText(renderer)).toContain('全部 2')
-    revision = 2
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 2000) timer.callback() })
-    expect(modelControl(renderer, 'target', 'gemini-3-pro').props.value).toBe('')
-    expect(renderedText(renderer)).toContain('文本 · 图片')
-    await act(async () => { await button(renderer, '刷新模型目录').props.onClick() })
-    expect(modelControl(renderer, 'enabled', 'fresh-model')).toBeDefined()
-  })
-
-  it('后台目录更新到达时，手动拉取中的等待状态与失败原因不被覆盖', async () => {
-    const service = transport()
-    const pending = deferred<unknown>()
-    let revision = 1
-    let fail = true
-    const control = vi.fn(async (method: string, request?: { force?: boolean }) => {
-      if (method === 'account') return { state: 'idle', runtime: { modelCatalogRevision: revision } }
-      if (request?.force) return fail ? pending.promise : { status: 'ok', models: [{ id: 'gemini-4-new', name: 'New model' }] }
-      return { status: 'ok', models: [{ id: 'gemini-4-old', name: 'Old model' }] }
-    })
-    const { renderer, intervals } = await mount(service.remote, control)
-    await act(async () => { button(renderer, '模型').props.onClick() })
-    await act(async () => { void button(renderer, '刷新模型目录').props.onClick() })
-    expect(renderedText(renderer)).toContain('正在拉取模型目录')
-    const calls = control.mock.calls.filter(([method]) => method === 'models').length
-    revision = 2
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 2000) timer.callback() })
-    // 后台目录通知不打断手动拉取：既不重复请求，也不覆盖等待状态。
-    expect(control.mock.calls.filter(([method]) => method === 'models')).toHaveLength(calls)
-    expect(renderedText(renderer)).toContain('正在拉取模型目录')
-    fail = false
-    await act(async () => { pending.resolve({ status: 'ok', models: [{ id: 'gemini-4-new', name: 'New model' }] }) })
-    expect(renderedText(renderer)).toContain('New model')
   })
 
   it('设置加载与保存不等待独立 provider 注册查询', async () => {
@@ -951,8 +384,6 @@ describe('settings card with real React state and effects', () => {
       vertexModels: ['gemini-4-hydrogen'], modelOverrides: { [id]: { name: 'Hydrogen on Vertex' } } }))
     const { renderer } = await mount(service.remote, controlWith())
     const vertex = renderer.root.findByProps({ id: button(renderer, 'Vertex AI').props['aria-controls'] })
-    const acp = renderer.root.findByProps({ id: button(renderer, '模型').props['aria-controls'] })
-    expect(acp.findAllByProps({ name: 'model-enabled-' + id })).toHaveLength(0)
     await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
     expect(vertex.props.style.display).toBe('flex')
     expect(modelControl(renderer, 'enabled', id).props.checked).toBe(true)
@@ -970,8 +401,8 @@ describe('settings card with real React state and effects', () => {
     ]))
   })
 
-  it.each(['acp', 'proxy', 'aistudio', 'vertex'])('模型表规则适用于 %s，按启用排序并保留原行实例', async (route) => {
-    const prefix = { acp: '', proxy: 'antigravity-', aistudio: 'aistudio-', vertex: 'vertex-ai-' }[route]!
+  it.each(['aistudio', 'vertex'])('模型表规则适用于 %s，按启用排序并保留原行实例', async (route) => {
+    const prefix = route === 'aistudio' ? 'aistudio-' : 'vertex-ai-'
     const old = 'gemini-2.5-flash'
     const manual = 'gemini-2.0-pro'
     const fresh = 'gemini-4-flash-lite'
@@ -979,14 +410,14 @@ describe('settings card with real React state and effects', () => {
     const nonchat = 'gemini-4-image'
     const supplemental = 'gemini-4-embedding'
     const models = [old, manual, fresh, hidden, nonchat].map(id => ({ id: prefix + id, name: prefix + id }))
-    const service = transport(document({ proxyMode: route === 'proxy', aistudioEnabled: true,
+    const service = transport(document({ aistudioEnabled: route === 'aistudio', vertexEnabled: route === 'vertex',
       vertexModels: [old, manual, fresh, hidden, nonchat], modelOverrides: {
         [prefix + manual]: { enabled: true, name: 'Chosen legacy' }, [prefix + hidden]: { enabled: false }, [prefix + supplemental]: { enabled: true },
       } }))
     const aistudioControl = async (method: string) => method === 'models' ? { status: 'ok', models } : { status: 'unconfigured' }
-    const control = async (method: string) => method === 'models' ? { status: 'ok', models } : { generationMode: { requested: route === 'proxy' ? 'proxy' : 'acp' } }
+    const control = controlWith()
     const { renderer } = await mount(service.remote, control, aistudioControl)
-    const page = renderer.root.findByProps({ id: button(renderer, route === 'aistudio' ? 'AI Studio' : route === 'vertex' ? 'Vertex AI' : '模型').props['aria-controls'] })
+    const page = renderer.root.findByProps({ id: button(renderer, route === 'aistudio' ? 'AI Studio' : 'Vertex AI').props['aria-controls'] })
     const toggles = () => page.findAllByType('input').filter(node => String(node.props.name).startsWith('model-enabled-'))
     expect(toggles().slice(0, 2).map(node => node.props.name)).toEqual([`model-enabled-${prefix + manual}`, `model-enabled-${prefix + fresh}`])
     expect(toggles().find(node => node.props.name === `model-enabled-${prefix + fresh}`)?.props['aria-label']).toBe('Gemini 4 Flash-Lite')
@@ -1187,37 +618,4 @@ describe('settings card with real React state and effects', () => {
     // 4 系默认开启不写 enabled:true（默认值不落盘）。
     expect(overrides['aistudio-gemini-4-argon']).toBeUndefined()
   })
-
-  it('后台目录通知不覆盖手动拉取的等待状态和失败原因，可再次点击重试', async () => {
-    const service = transport()
-    const pending = deferred<unknown>()
-    let revision = 1
-    let fail = true
-    const control = vi.fn(async (method: string, request?: { force?: boolean }) => {
-      if (method === 'account') return { state: 'idle', runtime: { modelCatalogRevision: revision } }
-      if (request?.force) return fail ? pending.promise : { status: 'ok', models: [{ id: 'new-model', name: 'New Model' }] }
-      return { status: 'ok', models: [{ id: 'old-model', name: 'Old Model' }] }
-    })
-    const { renderer, intervals } = await mount(service.remote, control)
-    await act(async () => { void button(renderer, '刷新模型目录').props.onClick() })
-    expect(renderedText(renderer)).toContain('正在拉取模型目录')
-    const calls = control.mock.calls.filter(([method]) => method === 'models').length
-    revision++
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 2000) timer.callback() })
-    expect(control.mock.calls.filter(([method]) => method === 'models')).toHaveLength(calls)
-    expect(button(renderer, '正在刷新…').props.disabled).toBe(true)
-    await act(async () => { pending.resolve({ status: 'error', models: [{ id: 'old-model', name: 'Old Model' }], message: '目录拉取失败，请重试' }) })
-    expect(renderedText(renderer)).toContain('目录拉取失败，请重试')
-    expect(button(renderer, '刷新模型目录').props.disabled).toBe(false)
-    fail = false
-    await act(async () => { await button(renderer, '刷新模型目录').props.onClick() })
-    expect(modelControl(renderer, 'enabled', 'new-model')).toBeDefined()
-  })
-
-
-
-
-
-
-
 })

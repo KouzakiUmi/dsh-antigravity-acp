@@ -122,7 +122,7 @@ function loadRegistrations(options: LoaderOptions = {}): Map<string, SlotRegistr
       fn(scope)
       return () => {}
     },
-    get: (name: string) => (name === 'remote.agyQuota' && options.models ? { models: options.models } : undefined),
+    get: (name: string) => (name === 'remote.agyAistudio' && options.models ? { models: options.models } : undefined),
     // 忠实模拟 cordis 的 ReflectService：读取**未 inject** 的 `remote.<ns>` 属性会抛
     // 「cannot get property "remote.<ns>" without inject」。贡献型 remote 不进 inject，
     // 因此组件只能走 `ctx.get('remote.<ns>')`；这条替身行为让写错的一行在测试里就暴露。
@@ -171,24 +171,23 @@ function elements(node: unknown): StubElement[] {
   return [value, ...(value.children ?? []).flatMap(elements)]
 }
 describe('browser client module', () => {
-  it('设置页可手动拉取模型目录，AI Studio 与 Vertex AI 常驻可编辑', async () => {
-    const control = vi.fn(async (method: string, request?: { action?: string; force?: boolean }) => method === 'account'
-      ? { state: request?.action === 'login' ? 'connecting' : 'idle', message: 'test' }
-      : { status: 'ok', models: [{ id: 'gemini-example', name: 'Gemini Example' }] })
+  it('设置页可手动拉取 AI Studio 模型目录，不再有全局模型列表', async () => {
+    const aistudioControl = vi.fn(async () => ({ status: 'ok', models: [{ id: 'aistudio-gemini-example', name: 'Gemini Example' }] }))
     const card = loadRegistrations().get('antigravity-acp')!.component
-    const tree = card({ remote: {}, control })
+    const tree = card({ remote: {}, aistudioControl })
     const text = texts(tree).join(' ')
     expect(text).toContain('已就绪')
-    expect(elements(tree).some(item => item.props['aria-label'] === '模型列表')).toBe(true)
+    expect(text).toContain('AI Studio')
+    expect(elements(tree).some(item => item.props['aria-label'] === '模型列表')).toBe(false)
     expect(text).not.toContain('首次')
     const click = (label: string) => {
       const target = elements(tree).find((item) => item.type === 'button' && (texts(item).join('') === label || item.props['aria-label'] === label))
       expect(target, label).toBeDefined()
       ;(target!.props.onClick as () => void)()
     }
-    click('刷新模型目录')
+    click('刷新 AI Studio 模型目录')
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(control).toHaveBeenCalledWith('models', { force: true })
+    expect(aistudioControl).toHaveBeenCalledWith('models', { force: true })
     // 设置页本身不再有额度面板。
     expect(texts(tree).join(' ')).not.toContain('AI Credits 余额')
   })
@@ -196,18 +195,14 @@ describe('browser client module', () => {
   it('设置页按任务分区，只保留 AI Studio / Vertex AI 与通用出网设置', () => {
     const tree = loadCard()({ remote: {} })
     const text = texts(tree).join(' ')
-    for (const label of ['连接', '模型', 'AI Studio', 'Vertex AI', '高级', '网络与 CLI']) expect(text).toContain(label)
+    for (const label of ['AI Studio', 'Vertex AI', '网络与 CLI']) expect(text).toContain(label)
     expect(text).toContain('出网代理')
-    // 额度页与 ACP / 代理专属分区随两条生成链路一并移除。
+    // 额度页、全局模型页签与 ACP / 代理专属分区随两条生成链路一并移除。
     for (const label of ['额度页签', '会话偏好', '运行模式', '代理账户', 'ACP 账户与连接', '套餐额度', '编排（Orchestrator）', '附属功能']) expect(text).not.toContain(label)
-    expect(elements(tree).filter((item) => item.props.role === 'tab').map((item) => texts(item).join(''))).toEqual(['连接', '模型', 'AI Studio', 'Vertex AI', '高级'])
+    expect(elements(tree).filter((item) => item.props.role === 'tab').map((item) => texts(item).join(''))).toEqual(['AI Studio', 'Vertex AI'])
     // 默认模型由 DSH 自己的模型选择器负责，设置页不再重复维护。
     expect(text).not.toContain('默认模型')
     expect(elements(tree).filter((item) => item.props['aria-label'] === 'AI Credits 余额')).toHaveLength(0)
-    // 普通配置（并发/二进制/超时）不是即时字段，宿主拒绝在本卡片写入，改为指引块。
-    expect(text).toContain('普通配置（并发 / 二进制 / 超时）')
-    // 普通配置指引是 role=group 的 div（不再是 details 折叠块）；模型行 details 无 aria-label。
-    expect(elements(tree).filter((item) => item.props['aria-label'] === '普通配置说明')).toHaveLength(1)
   })
 
   it('目录冷启动超过 60 秒时客户端继续等待 Host，而不是提前报超时', async () => {
@@ -216,9 +211,9 @@ describe('browser client module', () => {
       let complete!: (value: unknown) => void
       const models = vi.fn(() => new Promise<unknown>((resolve) => { complete = resolve }))
       const settings = loadRegistrations({ models }).get('antigravity-acp')!.row.inject!('')
-      const control = settings.control as (method: string, request?: { force?: boolean }) => Promise<unknown>
+      const aistudioControl = settings.aistudioControl as (method: string, request?: { force?: boolean }) => Promise<unknown>
       let settled = false
-      const pending = control('models', { force: true }).then((value) => { settled = true; return value })
+      const pending = aistudioControl('models', { force: true }).then((value) => { settled = true; return value })
       await vi.advanceTimersByTimeAsync(120_000)
       expect(settled).toBe(false)
       expect(models).toHaveBeenCalledWith({ force: true })
@@ -455,22 +450,6 @@ describe('退役模型表：client 内置表与 host 单一规则源一致', () 
     expect(hostTable.find((entry) => entry.familyId === 'gpt-oss-120b')?.migrationFamily).toBeUndefined()
   })
 
-  it('尚未下线的退役模型行带「即将下线」徽章且默认关闭；已过下线日的家族不补行', () => {
-    // 退役判定按本地日历日：下线日次日零点起才算已退役。固定在 GPT-OSS 120B
-    // （11-18）已过下线日、Argon / 3.8 Flash（11-30）尚未，断言不随真实日期漂移。
-    vi.setSystemTime(new Date(2026, 10, 26, 12, 0, 0))
-    const tree = loadCard()({ remote: {} })
-    const text = texts(tree).join(' ')
-    expect(text).toContain('即将下线 11-30')
-    // gpt-oss 的下线日已过：不再补行，列表里没有它的名字与徽章。
-    expect(text).not.toContain('GPT-OSS 120B')
-    expect(text).not.toContain('已下线')
-    const argonSwitch = elements(tree).find((item) => item.props.name === 'model-enabled-gemini-4-argon')
-    expect(argonSwitch?.props.checked).toBe(false)
-  })
-})
-
-describe('浏览器 bundle 注入共享模型策略', () => {
   it('AI Studio 与 Vertex 年代默认结果与 Host 同源', async () => {
     const { defaultChatModelEnabled: hostFn } = await import('../src/adapter/model-catalog-policy.js')
     const source = buildClientSource()
