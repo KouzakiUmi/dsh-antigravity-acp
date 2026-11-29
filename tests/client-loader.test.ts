@@ -149,9 +149,9 @@ function loadRegistrations(options: LoaderOptions = {}): Map<string, SlotRegistr
   return registrations
 }
 
-/** 取设置卡片（settings.section 槽，id=antigravity-acp）。 */
+/** 取设置卡片（settings.section 槽，id=google-one）。 */
 function loadCard(): StubComponent {
-  const card = loadRegistrations().get('antigravity-acp')?.component
+  const card = loadRegistrations().get('google-one')?.component
   if (!card) throw new Error('client.js 未注册 settings.section 卡片')
   return card
 }
@@ -173,7 +173,7 @@ function elements(node: unknown): StubElement[] {
 describe('browser client module', () => {
   it('设置页可手动拉取 AI Studio 模型目录，不再有全局模型列表', async () => {
     const aistudioControl = vi.fn(async () => ({ status: 'ok', models: [{ id: 'aistudio-gemini-example', name: 'Gemini Example' }] }))
-    const card = loadRegistrations().get('antigravity-acp')!.component
+    const card = loadRegistrations().get('google-one')!.component
     const tree = card({ remote: {}, aistudioControl })
     const text = texts(tree).join(' ')
     expect(text).toContain('路由状态未知')
@@ -210,7 +210,7 @@ describe('browser client module', () => {
     try {
       let complete!: (value: unknown) => void
       const models = vi.fn(() => new Promise<unknown>((resolve) => { complete = resolve }))
-      const settings = loadRegistrations({ models }).get('antigravity-acp')!.row.inject!('')
+      const settings = loadRegistrations({ models }).get('google-one')!.row.inject!('')
       const aistudioControl = settings.aistudioControl as (method: string, request?: { force?: boolean }) => Promise<unknown>
       let settled = false
       const pending = aistudioControl('models', { force: true }).then((value) => { settled = true; return value })
@@ -273,7 +273,7 @@ describe('browser client module', () => {
             value: {
               writable: true,
               namespaces: [
-                { ns: 'llm-antigravity-acp', revision: 7, value: { proxyUrl: '', modelOverrides: { 'gemini-3-pro': { effort: 'high' } } } },
+                { ns: 'google-one', revision: 7, value: { proxyUrl: '', modelOverrides: { 'gemini-3-pro': { effort: 'high' } } } },
               ],
             },
           }
@@ -360,7 +360,7 @@ describe('browser client module', () => {
             value: {
               writable: true,
               namespaces: [
-                { ns: 'llm-antigravity-acp', revision: 7, value: { proxyUrl: '', modelOverrides: { 'gemini-3-pro': { effort: 'high' } } } },
+                { ns: 'google-one', revision: 7, value: { proxyUrl: '', modelOverrides: { 'gemini-3-pro': { effort: 'high' } } } },
               ],
             },
           }

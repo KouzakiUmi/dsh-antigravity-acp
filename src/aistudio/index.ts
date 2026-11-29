@@ -1,5 +1,5 @@
 /**
- * AI Studio 行入口（bundle 第三组件 `antigravity-aistudio-router`）。
+ * AI Studio 行入口（bundle 第三组件 `google-one-aistudio`）。
  *
  * 职责边界：
  * - 只注册 `aistudio` 路由，并 provide 模型目录服务 `antigravityAistudioCatalog`（宿主 Cordis service）；
@@ -24,7 +24,7 @@ import { ProxyConfigError, resolveHttpsProxy } from '../runtime/proxy-env.js'
 import { llmError } from '../runtime/llm-error.js'
 import { redactSensitiveText } from '../runtime/redact.js'
 
-export const name = 'antigravity-aistudio-router'
+export const name = 'google-one-aistudio'
 export const inject = ['llm']
 
 export function apply(ctx: Context): void {

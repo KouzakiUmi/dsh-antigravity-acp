@@ -50,7 +50,7 @@ export interface AntigravityHostConfig {
   proxyBypass?: string
   /**
    * AI Studio 独立 provider 开关（默认关闭）：开启后本 bundle 的第三行组件
-   * `antigravity-aistudio-router` 注册 `aistudio` 路由，用 Gemini API key 直连
+   * `google-one-aistudio` 注册 `aistudio` 路由，用 Gemini API key 直连
    * generativelanguage.googleapis.com；key 未配置时即使开关打开也不注册路由。
    */
   aistudioEnabled?: boolean

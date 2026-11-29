@@ -8,7 +8,7 @@ import { Config, LIVE_SETTING_KEYS, liveHostConfig } from '../src/settings.js'
 type SettingsDocument = { writable: boolean; namespaces: Array<{ ns: string; revision: number; value: Record<string, unknown> }> }
 
 function document(value: Record<string, unknown> = {}, revision = 1, writable = true): SettingsDocument {
-  return { writable, namespaces: [{ ns: 'llm-antigravity-acp', revision, value }] }
+  return { writable, namespaces: [{ ns: 'google-one', revision, value }] }
 }
 
 function deferred<T>() {
@@ -56,7 +56,7 @@ function loadCard(viewportWidth = 1200, locale?: { getSnapshot(): { active: stri
     inject: (_names: string[], callback: (scope: unknown) => void) => callback(ctx),
   }
   registration!.factory(() => React).apply(ctx)
-  return { Card: components.get('antigravity-acp')!, intervals }
+  return { Card: components.get('google-one')!, intervals }
 }
 
 function transport(initial = document()) {
@@ -71,9 +71,9 @@ function transport(initial = document()) {
       llm: { listProviders: async () => [{ id: 'antigravity-acp' }] },
       $on: (_event: string, callback: (namespace: string) => void) => { listener = callback; return () => { listener = undefined } },
     },
-    change(next: SettingsDocument) { current = next; listener?.('llm-antigravity-acp') },
+    change(next: SettingsDocument) { current = next; listener?.('google-one') },
     set(next: SettingsDocument) { current = next },
-    notify() { listener?.('llm-antigravity-acp') },
+    notify() { listener?.('google-one') },
   }
 }
 
@@ -253,7 +253,7 @@ describe('settings card with real React state and effects', () => {
     const save = button(renderer, '保存').props.onClick as () => Promise<void>
     await act(async () => { void save(); void save() })
     expect(service.mutate).toHaveBeenCalledTimes(1)
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [{ op: 'set', path: ['proxyUrl'], value: '' }], 1)
+    expect(service.mutate).toHaveBeenCalledWith('google-one', [{ op: 'set', path: ['proxyUrl'], value: '' }], 1)
     expect(button(renderer, '保存中…').props.disabled).toBe(true)
     expect(fieldInput(renderer, 'proxyUrl').props.disabled).toBe(true)
     await act(async () => {
@@ -290,7 +290,7 @@ describe('settings card with real React state and effects', () => {
     expect(enabled.props.disabled).toBe(false)
     await act(async () => { enabled.props.onChange({ target: { checked: true } }) })
     await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [{ op: 'set', path: ['aistudioEnabled'], value: true }], 1)
+    expect(service.mutate).toHaveBeenCalledWith('google-one', [{ op: 'set', path: ['aistudioEnabled'], value: true }], 1)
     await act(async () => { providers.resolve([{ id: 'antigravity-acp' }]) })
   })
 
@@ -507,7 +507,7 @@ describe('settings card with real React state and effects', () => {
     expect(service.mutate).not.toHaveBeenCalled()
     expect(read.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ project: '', location: '' }]))
     await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [{ op: 'set', path: ['vertexModels'], value: ['gemini-manual', 'gemini-typed', 'gemini-catalog'] }], 1)
+    expect(service.mutate).toHaveBeenCalledWith('google-one', [{ op: 'set', path: ['vertexModels'], value: ['gemini-manual', 'gemini-typed', 'gemini-catalog'] }], 1)
   })
 
   it('Vertex 用量面板渲染本地 token、费用估算与配额', async () => {

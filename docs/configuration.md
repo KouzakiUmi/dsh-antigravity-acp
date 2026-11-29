@@ -2,13 +2,13 @@
 
 [返回主页](../README.md) · [使用与排障](reference.md) · [开发与验证](development.md)
 
-主设置以 [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/settings.ts) 的 Config 为准。[下方配置清单](#配置清单)的字段位于 `llm-antigravity-acp` 插件配置根级，全部是即时（volatile）字段：保存即生效，不需要重载宿主。`proxyBypass` 不提供界面控制项。[Colab 的配置](#colab-工具组件)单独写在其组件行。
+主设置以 [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/settings.ts) 的 Config 为准。[下方配置清单](#配置清单)的字段位于 `google-one` 插件配置根级，全部是即时（volatile）字段：保存即生效，不需要重载宿主。`proxyBypass` 不提供界面控制项。[Colab 的配置](#colab-工具组件)单独写在其组件行。
 
 0.1.0 起 ACP 模式与代理模式已移除，随之删除的配置字段有 `acpEnabled` / `proxyMode` / `autoWarmup` / `binaryPath` / `autoDownload` / `acpVersion` / `extraArgs` / `agyCliPath` / 各段超时与字节预算 / `maxConcurrentSessions` / `queueTimeoutMs` / `reuseSessions` / `resumeSessions` / `keepProcessAfterCancel` / `cancelGraceMs` / `idleRecycleMs` / `orchestrator` / `features` / `cliQuotaEnabled`。这些键留在旧配置里会被忽略，不再出现在设置页。
 
-## 从旧包名迁移 DSH 配置
+## 迁移旧组件 ID 与包名
 
-旧版 `dsh-bundle-antigravity-host` 的覆盖项仍使用旧包名时，DSH 会因 `name mismatch` 跳过。先确认目标 Profile 安装的新包为 `dsh-google-one`，并停用旧包，避免两个包同时注册服务。新旧包沿用相同的组件 ID；本工具只迁移可识别的包名匹配条件，不更改任何设置值或凭据。不同组件 ID 的历史 Colab 覆盖项须在插件管理页重新启用，工具不会自动猜测。
+旧版 `dsh-bundle-antigravity-host` 的覆盖项仍使用旧包名时，DSH 会因 `name mismatch` 跳过。先确认目标 Profile 安装的新包为 `dsh-google-one`，并停用旧包，避免两个包同时注册服务。0.1.3 及更早的组件 ID 迁移为 `google-one`、`google-one-aistudio`、`google-one-vertex`、`google-one-colab`。升级后首次启动前，对目标 Profile 的补丁执行下面的脚本；它会保留项目、凭据路径、模型配置和禁用状态，不修改凭据文件。未识别的历史组件（如 `dsh-google-one-colab`）不猜测；如仍需要，请在插件管理页重新配置。新旧覆盖项同时存在时，脚本会停止，不覆盖任一份。
 
 ```console
 node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<目标Profile>/cordis.patch.yml"
@@ -46,7 +46,7 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 
 ### Colab 工具组件
 
-在 DSH「插件」页找到同一个包下的 `antigravity-colab`，按需启用（默认关闭）。两个字段在该组件行的普通配置编辑器里修改，不在 Antigravity 设置页：
+在 DSH「插件」页找到同一个包下的 `google-one-colab`，按需启用（默认关闭）。两个字段在该组件行的普通配置编辑器里修改，不在 Antigravity 设置页：
 
 | 字段 | 默认值 | 用途 |
 |---|---|---|

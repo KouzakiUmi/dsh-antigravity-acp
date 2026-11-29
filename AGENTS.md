@@ -12,9 +12,9 @@
 
 4. **Vertex AI（默认关闭，`vertexEnabled`）**：配置或继承项目、区域，用宿主已有 Google ADC 拉取 Gemini 发布商模型并直连标准 Vertex AI（`vertex-ai` 路由）。
 
-同一个 Host + Web Client bundle 包含上述四行和 [Colab 工具组件](docs/colab.md)。`antigravity-colab` 默认关闭，可在 DSH 插件页单独启停，不参与模型路由或设置总线。
+同一个 Host + Web Client bundle 包含上述四行和 [Colab 工具组件](docs/colab.md)。`google-one-colab` 默认关闭，可在 DSH 插件页单独启停，不参与模型路由或设置总线。
 
-npm 包名 `dsh-google-one`、provider ID `antigravity-acp` / `antigravity-proxy` / `aistudio` / `vertex-ai`、内部插件名 `llm-antigravity-acp` / `antigravity-proxy-router` / `antigravity-aistudio-router` / `antigravity-vertex-ai-router` 不混用。
+npm 包名 `dsh-google-one`、provider ID `antigravity-acp` / `antigravity-proxy` / `aistudio` / `vertex-ai`、内部插件名 `google-one` / `antigravity-proxy-router` / `google-one-aistudio` / `google-one-vertex` 不混用。
 
 ## 需求与验收标准
 
@@ -89,6 +89,6 @@ npm 包名 `dsh-google-one`、provider ID `antigravity-acp` / `antigravity-proxy
 - Vertex 403 由 [`adapter.ts`](src/vertex/adapter.ts) 的 `readForbiddenGate` 分类：`eligible paid billing account` 报「需要合格付费账单账号」，`aiplatform.endpoints.predict` 报「缺少 `roles/aiplatform.user`」，其余 403 保持通用文案；上游原话不进入错误消息。
 - 生成路由默认全关：`proxyMode` 与新增的 `acpEnabled` 都为假时，`src/index.ts` 的 `syncModeRoutes` 把 ACP 注册替换为空集，代理行也不注册，插件只保留 AI Studio / Vertex AI。Google 现行政策把消费级账号经第三方客户端或反代调用 Antigravity / agy 列为违规（2026-11 起出现 `403 TOS_VIOLATION` 与账号停用），ACP 与代理模式计划在后续版本移除；设置页常驻说明与首次开启确认同时提示，文案只写事实与建议，不写免责套话。
 - AI Studio 本地计量只在 [Host 内存](src/aistudio/usage.ts) 保留，每个真实凭据隔离。网络边界为交给 HTTP 客户端的生成尝试，token 来自上游响应；`agyAistudio.usage` 读取本地快照。
-- Colab 由 `dsh-google-one/colab` 导出，patch 行 `antigravity-colab` 声明 `disabled: true`。`executable` / `session` 只属于该组件行的普通配置。一次性 DSH 审批先于 Notebook 读取和 CLI 调用；固定参数锁定已配置的命名会话。Notebook 临时副本、附件与本地过程退出分别处理。
+- Colab 由 `dsh-google-one/colab` 导出，patch 行 `google-one-colab` 声明 `disabled: true`。`executable` / `session` 只属于该组件行的普通配置。一次性 DSH 审批先于 Notebook 读取和 CLI 调用；固定参数锁定已配置的命名会话。Notebook 临时副本、附件与本地过程退出分别处理。
 - 模式切换使排队、已准备但未派发的 ACP 请求与预读失效；已开始的 prompt 不因切换被主动打断。代理编排与生成重试绑定对应账户，编排没有会话 ID 时不保存计划。额度刷新用单调作用域代际拒绝往返切换前的结果。
 - 待验收：Vertex AI 已授权项目生成与真实桌面 GUI；Colab 真实账号余额、审批交互与命名运行时执行。

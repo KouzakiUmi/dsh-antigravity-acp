@@ -69,8 +69,8 @@ async function main() {
   for (const name of ['dsh-credentials', 'dsh-llm', 'dsh-typert-protocol']) {
     assert(coreImports.has(`@deepseek-ai/${name}`), `${name} was not exercised as a host import`)
   }
-  assert.match(colabPatch, /- id: antigravity-colab\s+name: dsh-google-one\/colab\s+disabled: true\s+inject: \[tools, subprocess\]/)
-  assert.equal(colab.name, 'antigravity-colab')
+  assert.match(colabPatch, /- id: google-one-colab\s+name: dsh-google-one\/colab\s+disabled: true\s+inject: \[tools, subprocess\]/)
+  assert.equal(colab.name, 'google-one-colab')
   const scratch = fs.mkdtempDisposableSync(path.join(fs.realpathSync(tmpdir()), 'dsh-agy-compat-'))
   const originalFetch = globalThis.fetch
   globalThis.fetch = async input => {

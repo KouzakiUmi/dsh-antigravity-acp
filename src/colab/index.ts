@@ -11,7 +11,7 @@ import { IMAGE_OUTPUT, NOTEBOOK_INPUT } from './notebook.js'
 import { ColabRunError, completeStdout, createCliRunner, type CliRunner } from './runner.js'
 import { parseUsage } from './usage.js'
 
-export const name = 'antigravity-colab'
+export const name = 'google-one-colab'
 export const inject = ['tools', 'subprocess']
 const EXECUTE = 'colab_execute'
 const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/

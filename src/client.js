@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
     const VERTEX_MODEL_PREFIX = 'vertex-ai-'
     const VERTEX_MODEL_PATTERN = /^gemini-[a-z0-9](?:[a-z0-9.-]{0,119}[a-z0-9])?$/u
     /** Settings namespace projected from Config's volatile fields in src/settings.ts. */
-    const ENTRY_ID = 'llm-antigravity-acp'
+    const ENTRY_ID = 'google-one'
     /** Live fields owned by this card; ordinary fields stay in the host config editor. */
     const FIELDS = [
       { key: 'aistudioEnabled', group: 'aistudio', checkbox: true, label: msg('使用 AI Studio'), hint: msg('独立 Gemini API 路由；需配置 API key 凭据引用。') },
@@ -1268,7 +1268,7 @@ window.__ModuleLoader__.load({
             // 目录发现可能含冷启动；超时由 Host 管理，客户端不另设更短总期限（与 models 同口径）。
             return method === 'models' ? await service[method](request) : await withTimeout(service[method](request), 60_000, msg('AI Studio 操作超时，请重试'))
           }
-          if (Date.now() >= deadline) throw new Error(msg('AI Studio 服务未就绪：请确认已启用本插件的 AI Studio 路由组件（antigravity-aistudio-router）'))
+          if (Date.now() >= deadline) throw new Error(msg('AI Studio 服务未就绪：请确认已启用本插件的 AI Studio 路由组件（google-one-aistudio）'))
           await new Promise((resolve) => setTimeout(resolve, 500))
         }
       }
@@ -1574,7 +1574,7 @@ window.__ModuleLoader__.load({
             package: CLIENT_PACKAGE,
             descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS, AGY_VERTEX_USAGE, AGY_VERTEX_QUOTAS, AGY_VERTEX_PRICING],
           })
-          ctx.effect(() => mounted, 'antigravity-acp: mount remote')
+          ctx.effect(() => mounted, 'google-one: mount remote')
         } catch (error) {
           console.error('[dsh-google-one] remote 客户端挂载失败:', error)
         }
@@ -1584,7 +1584,7 @@ window.__ModuleLoader__.load({
               ctx.slots.register(
                 {
                   name: 'settings.section',
-                  id: 'antigravity-acp',
+                  id: 'google-one',
                   order: 42,
                   label: () => 'Google One',
                   inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels, readVertexUsage, readVertexQuotas, readVertexPricing }),
@@ -1592,7 +1592,7 @@ window.__ModuleLoader__.load({
                 AntigravitySettingsCard,
               ),
             ),
-          'antigravity-acp: settings section',
+          'google-one: settings section',
         )
       },
     }

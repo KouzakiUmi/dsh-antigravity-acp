@@ -2,12 +2,12 @@
 
 [返回主页](../README.md) · [配置清单](configuration.md#colab-工具组件) · [开发与验证](development.md)
 
-`antigravity-colab` 是 `dsh-google-one` 内的 Host 工具组件，默认关闭。它不注册模型，也不依赖 ACP / 代理模式或其他模型 provider。
+`google-one-colab` 是 `dsh-google-one` 内的 Host 工具组件，默认关闭。它不注册模型，也不依赖 ACP / 代理模式或其他模型 provider。
 
 ## 配置与启用
 
 1. [安装同一个 `dsh-google-one` 包](reference.md#安装与更新)。在运行 DSH Host 的环境中准备已安装的 [Google Colab CLI 0.8.0](https://github.com/googlecolab/google-colab-cli/tree/v0.8.0) 和该 CLI 可用的 Google Application Default Credentials（ADC）。官方 CLI 0.8.0 的 README 列出 Linux 与 macOS；CLI 和 Host 需要使用同一个本地文件系统及进程环境。
-2. 在 DSH「插件」页找到 `antigravity-colab`，在**该组件行**的普通配置编辑器中填写 `executable` 和 `session`，再启用组件。需要暂停工具时，在同一条目关闭即可；无需切换模型。`executable` 是已安装 CLI 的绝对路径，不是 shell 命令或 WSL 启动器。
+2. 在 DSH「插件」页找到 `google-one-colab`，在**该组件行**的普通配置编辑器中填写 `executable` 和 `session`，再启用组件。需要暂停工具时，在同一条目关闭即可；无需切换模型。`executable` 是已安装 CLI 的绝对路径，不是 shell 命令或 WSL 启动器。
 3. `session` 若非空，填写一个已存在的 CLI 会话的确切名称：1–64 个 ASCII 字母、数字、下划线或连字符，首字符须是字母或数字。留空时可查询余额，但不能执行。会话和 ADC 都在插件之外准备。
 
 该组件的普通配置示例：

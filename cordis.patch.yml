@@ -1,21 +1,21 @@
 # 四行组件：
-# - llm-antigravity-acp：Host 行，只把 volatile 配置投影成设置总线，不注册生成路由；
-# - antigravity-aistudio-router：AI Studio 独立 provider（默认关闭，aistudioEnabled
+# - google-one：Host 行，只把 volatile 配置投影成设置总线，不注册生成路由；
+# - google-one-aistudio：AI Studio 独立 provider（默认关闭，aistudioEnabled
 #   开启后注册 aistudio，用 Gemini API key 直连 generativelanguage）；
-# - antigravity-vertex-ai-router：标准 Vertex AI 独立 provider（默认关闭，走 Google
+# - google-one-vertex：标准 Vertex AI 独立 provider（默认关闭，走 Google
 #   ADC 或配置的服务账号密钥）；
-# - antigravity-colab：独立启停的 Colab 工具组件（默认关闭）。
+# - google-one-colab：独立启停的 Colab 工具组件（默认关闭）。
 - insert:
-    - id: llm-antigravity-acp
+    - id: google-one
       name: dsh-google-one
       inject: [llm]
-    - id: antigravity-aistudio-router
+    - id: google-one-aistudio
       name: dsh-google-one/aistudio
       inject: [llm, antigravityAistudioSettings]
-    - id: antigravity-vertex-ai-router
+    - id: google-one-vertex
       name: dsh-google-one/vertex
       inject: [llm, subprocess, antigravityVertexSettings]
-    - id: antigravity-colab
+    - id: google-one-colab
       name: dsh-google-one/colab
       disabled: true
       inject: [tools, subprocess]

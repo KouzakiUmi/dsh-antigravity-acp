@@ -88,7 +88,7 @@ const EN_UI = {
   'AI Studio 控制服务不可用：请确认 Host 与 Client 版本一致。': 'AI Studio control service unavailable: make sure the Host and Client versions match.',
   '不支持的 AI Studio 操作': 'Unsupported AI Studio operation',
   'AI Studio 操作超时，请重试': 'AI Studio operation timed out; please retry',
-  'AI Studio 服务未就绪：请确认已启用本插件的 AI Studio 路由组件（antigravity-aistudio-router）': 'AI Studio service not ready: make sure the AI Studio router component (antigravity-aistudio-router) is enabled.',
+  'AI Studio 服务未就绪：请确认已启用本插件的 AI Studio 路由组件（google-one-aistudio）': 'AI Studio service not ready: make sure the AI Studio router component (google-one-aistudio) is enabled.',
   'AI Studio 目录请求格式无效': 'Invalid AI Studio catalog request',
   'AI Studio 目录请求 force 无效': 'Invalid AI Studio catalog request force',
   'AI Studio key 请求格式无效': 'Invalid AI Studio key request',

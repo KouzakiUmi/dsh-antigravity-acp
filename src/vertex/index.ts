@@ -14,7 +14,7 @@ import { fetchVertexQuota, type VertexQuotaRequest, type VertexQuotaResult } fro
 import { VertexUsageStore, type VertexUsageResult } from './usage.js'
 
 
-export const name = 'antigravity-vertex-ai-router'
+export const name = 'google-one-vertex'
 export const inject = ['llm', 'subprocess']
 
 export function apply(ctx: Context): void {

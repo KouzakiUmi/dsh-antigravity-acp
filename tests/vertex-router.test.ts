@@ -13,7 +13,7 @@ class NoProcess extends SubprocessRuntime {
 }
 
 it('delays registration for dependencies, refreshes live models and cleans up when the settings service unloads', async () => {
-  expect(row.name).toBe('antigravity-vertex-ai-router')
+  expect(row.name).toBe('google-one-vertex')
   const ctx = new Context()
   let enabled = false
   let models = ['gemini-4-hydrogen']

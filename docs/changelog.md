@@ -7,7 +7,7 @@
 
 ## 未发布
 
-- DSH 组件列表显示 Google One、AI Studio、Vertex AI 和 Google Colab 的可读名称，保持包路径与组件 ID 不变。
+- DSH 组件列表显示 Google One、AI Studio、Vertex AI 和 Google Colab 的可读标题；内部组件 ID 更新为 google-one 系列，新增安全迁移旧 ID 的支持。npm 包路径、aistudio / vertex-ai provider 和会话模型 ID 不变。
 
 ## 0.1.3 · 2026-11-30
 

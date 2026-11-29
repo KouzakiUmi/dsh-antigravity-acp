@@ -7,37 +7,74 @@ import { isMap, isScalar, isSeq, parseDocument } from 'yaml'
 
 const oldPackage = 'dsh-bundle-antigravity-host'
 const newPackage = 'dsh-google-one'
-const suffixById = new Map([
-  ['llm-antigravity-acp', ''],
-  ['antigravity-aistudio-router', '/aistudio'],
-  ['antigravity-vertex-ai-router', '/vertex'],
-  ['antigravity-colab', '/colab'],
+const components = new Map([
+  ['llm-antigravity-acp', { id: 'google-one', suffix: '' }],
+  ['antigravity-aistudio-router', { id: 'google-one-aistudio', suffix: '/aistudio' }],
+  ['antigravity-vertex-ai-router', { id: 'google-one-vertex', suffix: '/vertex' }],
+  ['antigravity-colab', { id: 'google-one-colab', suffix: '/colab' }],
 ])
 
-/** Rewrite only the exact package guard on recognized Cordis list entries. */
+function replaceScalar(text, node, replacement) {
+  if (!isScalar(node) || !node.range || node.tag || node.anchor) throw new Error('Unsupported component matcher in Google One profile patch.')
+  const [start, end] = node.range
+  const raw = text.slice(start, end)
+  const quote = raw === node.value ? '' : raw === "'" + node.value + "'" ? "'" : raw === '"' + node.value + '"' ? '"' : undefined
+  if (quote === undefined) throw new Error('Unsupported quoting in Google One profile patch.')
+  return { start, end, value: quote + replacement + quote }
+}
+
+/** Rewrite recognized row selectors only; do not reserialize arbitrary profile YAML. */
 export function migrateProfilePatch(text) {
   const doc = parseDocument(text)
   if (doc.errors.length !== 0 || !isSeq(doc.contents)) throw new Error('Expected a valid Cordis profile patch list.')
+  const rows = []
+  function scan(list, inserted) {
+    for (const node of list.items) {
+      if (!isMap(node)) continue
+      rows.push({ node, inserted })
+      const nested = node.get('insert', true)
+      if (isSeq(nested)) scan(nested, true)
+    }
+  }
+  scan(doc.contents, false)
+  const existingNew = new Set(rows.map(({ node }) => node.get('id')))
   const changes = []
-  // A top-level overlay's name is a matcher. Do not rewrite inserted entry names,
-  // unknown IDs, or YAML block strings that just look like profile settings.
-  for (const item of doc.contents.items) {
-    if (!isMap(item)) continue
-    const id = item.get('id')
-    const name = item.get('name', true)
-    if (!suffixById.has(id) || !isScalar(name) || !name.range) continue
-    const suffix = suffixById.get(id)
-    const expected = oldPackage + suffix
-    if (name.value !== expected) continue
-    const [start, end] = name.range
-    const raw = text.slice(start, end)
-    const quote = raw === expected ? '' : raw === "'" + expected + "'" ? "'" : raw === '"' + expected + '"' ? '"' : undefined
-    if (quote === undefined) throw new Error('Unsupported quoting on a legacy Google One entry.')
-    changes.push({ id, start, end, value: quote + newPackage + suffix + quote })
+  const changed = []
+  const foreignOld = new Set(rows.flatMap(({ node }) => {
+    const id = node.get('id')
+    const spec = components.get(id)
+    const name = node.get('name')
+    return spec && typeof name === 'string' && name !== oldPackage + spec.suffix && name !== newPackage + spec.suffix ? [id] : []
+  }))
+  const insertedIds = new Set()
+  for (const { node, inserted } of rows) {
+    const id = node.get('id', true)
+    if (!isScalar(id)) continue
+    const spec = components.get(id.value)
+    if (!spec) continue
+    const name = node.get('name', true)
+    const expected = newPackage + spec.suffix
+    const former = oldPackage + spec.suffix
+    if (inserted) {
+      // An old-package insert is a separate installation, not a Google One overlay.
+      if (!isScalar(name) || name.value !== expected) continue
+      if (insertedIds.has(id.value)) throw new Error('Duplicate Google One inserts for ' + id.value + '.')
+      insertedIds.add(id.value)
+    } else if (node.has('name')) {
+      if (!isScalar(name) || (name.value !== former && name.value !== expected)) continue
+    } else if (foreignOld.has(id.value)) {
+      throw new Error('An unguarded override for ' + id.value + ' is ambiguous; no migration written.')
+    }
+    if (existingNew.has(spec.id)) throw new Error('Old and new Google One entries coexist for ' + spec.id + '; resolve the conflict before migrating.')
+    changes.push(replaceScalar(text, id, spec.id))
+    if (!inserted && isScalar(name) && name.value === former) changes.push(replaceScalar(text, name, expected))
+    changed.push(id.value)
   }
   let migrated = text
-  for (const { start, end, value } of changes.toReversed()) migrated = migrated.slice(0, start) + value + migrated.slice(end)
-  return { text: migrated, changed: changes.map(change => change.id) }
+  for (const { start, end, value } of changes.sort((a, b) => b.start - a.start)) {
+    migrated = migrated.slice(0, start) + value + migrated.slice(end)
+  }
+  return { text: migrated, changed }
 }
 
 async function main(args) {

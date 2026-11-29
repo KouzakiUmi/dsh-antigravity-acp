@@ -2,9 +2,9 @@
  * Cordis 插件入口（Host 行）：装配三条独立 provider 路由的设置总线与生命周期。
  *
  * 生成路由本身由各自的组件行注册（见 cordis.patch.yml）：
- * - `antigravity-aistudio-router`：Gemini API key 直连 generativelanguage；
- * - `antigravity-vertex-ai-router`：标准 Vertex AI + Google ADC / 服务账号密钥；
- * - `antigravity-colab`：Colab 工具组件（默认关闭）。
+ * - `google-one-aistudio`：Gemini API key 直连 generativelanguage；
+ * - `google-one-vertex`：标准 Vertex AI + Google ADC / 服务账号密钥；
+ * - `google-one-colab`：Colab 工具组件（默认关闭）。
  *
  * 本文件只负责：把 volatile 配置投影成各组件行订阅的设置总线、在配置变化时
  * 通知它们刷新、并在卸载时逆序释放。不再 spawn 任何官方进程，也不持有登录态。
@@ -30,7 +30,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-export const name = 'llm-antigravity-acp'
+export const name = 'google-one'
 export const inject = ['llm']
 
 export function apply(ctx: Context, input: AntigravityPluginConfig): void {
@@ -70,7 +70,7 @@ export function apply(ctx: Context, input: AntigravityPluginConfig): void {
   // cordis 4.x 的规范 dispose 挂点：generator effect，卸载时逆序执行。
   ctx.effect(function* () {
     yield () => { disposeVertexSettings(); unsubscribeAistudio(); unprovideAistudio() }
-  }, 'antigravity-acp 生命周期清理')
+  }, 'google-one 生命周期清理')
 }
 
 function provideVertexSettings(ctx: Context, config: AntigravityHostConfig): () => void {
