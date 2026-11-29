@@ -1034,7 +1034,7 @@ window.__ModuleLoader__.load({
           setDirtyKeys([...dirty.current])
           setConflicts((previous) => [...new Set([...previous.filter((key) => dirty.current.has(key)), ...changed])])
           setWritable(settings?.writable === true)
-          if (!found) setStatus({ kind: 'error', text: msg('宿主尚未提供 Antigravity 的可编辑设置。请确认 Host 与 Client 插件版本一致，并重新加载插件后刷新配置。') })
+          if (!found) setStatus({ kind: 'error', text: msg('宿主尚未提供 Google One 的可编辑设置。请确认 Host 与 Client 插件版本一致，并重新加载插件后刷新配置。') })
           else if (!preserveStatus) setStatus(null)
         } catch (cause) {
           if (alive.current && version === settingsVersion.current) setStatus({ kind: 'error', text: cause instanceof Error ? cause.message : String(cause) })
@@ -1160,7 +1160,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'antigravity-settings-card', style: { padding: '6px 2px 24px', display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '760px', margin: '0 auto', boxSizing: 'border-box', lineHeight: 1.5 } },
         h('header', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 } },
-            h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Antigravity'),
+            h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Google One'),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', opacity: .68 } },
               h(StatusDot, { color: modeColor }),
               h('span', null, t(registered === false ? '路由未注册' : '已就绪'))))),
@@ -1561,7 +1561,7 @@ window.__ModuleLoader__.load({
                   name: 'settings.section',
                   id: 'antigravity-acp',
                   order: 42,
-                  label: () => 'Antigravity',
+                  label: () => 'Google One',
                   inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels, readVertexUsage, readVertexQuotas, readVertexPricing }),
                 },
                 AntigravitySettingsCard,

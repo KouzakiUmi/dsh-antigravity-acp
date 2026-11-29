@@ -198,7 +198,7 @@ const EN_UI = {
   '没有符合条件的模型。': 'No matching models.',
   '正在拉取模型目录…': 'Fetching model catalog…',
   '宿主未提供 settings.describe，无法在此编辑配置': 'The host does not provide settings.describe; configuration cannot be edited here',
-  '宿主尚未提供 Antigravity ACP 的可编辑设置。请确认 Host 与 Client 插件版本一致，并重新加载插件后刷新配置。': 'The host has not exposed editable Antigravity ACP settings yet. Make sure the Host and Client plugin versions match, reload the plugin, then refresh.',
+  '宿主尚未提供 Google One 的可编辑设置。请确认 Host 与 Client 插件版本一致，并重新加载插件后刷新配置。': 'The host has not exposed editable Google One settings yet. Make sure the Host and Client plugin versions match, reload the plugin, then refresh.',
   '{label}必须是不小于 {min} 的整数。': '{label} must be an integer not less than {min}.',
   '{label}必须是 {min}–{max} 的整数。': '{label} must be an integer between {min} and {max}.',
   '已保存；进行中的会话不会被中断。': 'Saved; running conversations are not interrupted.',

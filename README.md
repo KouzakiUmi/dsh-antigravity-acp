@@ -1,6 +1,6 @@
 <div align="center">
 
-# Antigravity for DSH
+# Google One for DSH
 
 **在 DSH 里使用 Google 的 Gemini 模型，工具仍交给 DSH。**
 

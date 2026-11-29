@@ -188,10 +188,10 @@ describe('settings card with real React state and effects', () => {
     const service = transport({ writable: true, namespaces: [] })
     const { renderer } = await mount(service.remote)
     expect(fieldInput(renderer, 'proxyUrl').props.disabled).toBe(true)
-    expect(renderedText(renderer)).toContain('尚未提供 Antigravity 的可编辑设置')
+    expect(renderedText(renderer)).toContain('尚未提供 Google One 的可编辑设置')
     await act(async () => { service.change(document({ proxyUrl: 'http://restored:7890' })) })
     expect(fieldInput(renderer, 'proxyUrl').props.disabled).toBe(false)
-    expect(renderedText(renderer)).not.toContain('尚未提供 Antigravity 的可编辑设置')
+    expect(renderedText(renderer)).not.toContain('尚未提供 Google One 的可编辑设置')
   })
 
   it('respects read-only settings instead of offering a save that will fail', async () => {

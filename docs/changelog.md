@@ -4,6 +4,10 @@
 
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
+## 0.1.1 · 2026-11-30
+
+- **插件显示名**：`displayName` 由 `Antigravity ACP` 改为 `Google One`（与包名 / 仓库名对应）；设置页标题与 section 标签、i18n 提示文案、README 标题与 `assets/banner.svg` 横幅同步更新，移除 ACP 时代的误导性文案。
+
 ## 0.1.0 · 2026-11-30
 
 - **包重命名**：npm 包名由 `dsh-bundle-antigravity-host` 改为 `dsh-google-one`（与仓库同名）；`cordis.patch.yml` 组件行、客户端 package-face、`PACKAGE_NAME` 常量、测试与文档引用同步更新；provider / 内部插件 ID 不变。Vertex 计价缓存目录随之改为 `~/.cache/dsh-google-one/`。锁文件同步至 0.1.0 依赖集，并移除 0.1.0 遗留的未使用 ACP 测试助手（`tests/helpers/fake-acp-agent.ts`、`fake-subprocess.ts`）。
