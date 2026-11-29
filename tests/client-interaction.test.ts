@@ -77,10 +77,10 @@ function transport(initial = document()) {
   }
 }
 
-async function mount(remote: unknown, control?: unknown, aistudioControl?: unknown, readVertexModels?: unknown) {
+async function mount(remote: unknown, control?: unknown, aistudioControl?: unknown, readVertexModels?: unknown, readVertexUsage?: unknown, readVertexQuotas?: unknown, readVertexPricing?: unknown) {
   const { Card, intervals } = loadCard()
   let renderer!: ReactTestRenderer
-  await act(async () => { renderer = create(React.createElement(Card, { remote, control, aistudioControl, readVertexModels })) })
+  await act(async () => { renderer = create(React.createElement(Card, { remote, control, aistudioControl, readVertexModels, readVertexUsage, readVertexQuotas, readVertexPricing })) })
   renderers.push(renderer)
   return { renderer, intervals }
 }
@@ -510,6 +510,29 @@ describe('settings card with real React state and effects', () => {
     expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [{ op: 'set', path: ['vertexModels'], value: ['gemini-manual', 'gemini-typed', 'gemini-catalog'] }], 1)
   })
 
+  it('Vertex 用量面板渲染本地 token、费用估算与配额', async () => {
+    const service = transport(document({ vertexEnabled: true, vertexProject: 'fixture-project', vertexLocation: 'global', vertexModels: ['gemini-3.7-flash'] }))
+    const counts = { requests: 2, inputTokens: 1000, outputTokens: 500, reasoningTokens: 100, totalTokens: 1600, reportedRequests: 1 }
+    const usage = {
+      status: 'ok', pacificDay: '2026-11-29', since: '2026-11-29T00:00:00.000Z', minute: counts, today: counts,
+      models: [{ model: 'gemini-3.7-flash', minute: counts, today: counts }],
+      cost: { currency: 'USD', total: 0.012, models: [{ model: 'gemini-3.7-flash', cost: 0.012 }], missing: [] },
+      last429: { at: '2026-11-29T12:00:00.000Z', source: 'http', model: 'gemini-3.7-flash', retryAfterMs: 2500, quotaId: '/min/project/base_model', quotaValue: '600' },
+    }
+    const quotas = {
+      status: 'ok', fetchedAt: '2026-11-29T12:00:00.000Z',
+      metrics: [{ metric: 'aiplatform.googleapis.com/global_generate_content_requests_per_minute_per_project_per_base_model', displayName: 'Global generate content requests', unit: '1/min/{project}/{base_model}', limits: [{ value: 600 }, { value: 600, dimensions: { base_model: 'gemini-3.7-flash-qcd' } }] }],
+      usage: [],
+    }
+    const pricing = { status: 'ok', fetchedAt: '2026-11-29T12:00:00.000Z', currency: 'USD', source: 'cache', models: {} }
+    const { renderer } = await mount(service.remote, undefined, undefined, vi.fn(async () => ({ status: 'ok', ids: ['gemini-3.7-flash'] })), vi.fn(async () => usage), vi.fn(async () => quotas), vi.fn(async () => pricing))
+    await act(async () => { await button(renderer, 'Vertex AI').props.onClick() })
+    const text = renderedText(renderer)
+    for (const expected of ['用量、配额与费用估算', 'gemini-3.7-flash', '今日费用估算', '$0.01', '配额限额（Service Usage）', 'Global generate content requests', 'gemini-3.7-flash-qcd: 600', 'Cloud Monitoring 未返回配额用量数据', '最近一次 429', '/min/project/base_model']) {
+      expect(text).toContain(expected)
+    }
+  })
+
   it('Vertex 范围编辑后禁止拉取并丢弃旧结果，已保存的新范围可重新拉取', async () => {
     const initial = { vertexProject: 'old-project', vertexLocation: 'global', vertexModels: ['gemini-manual'] }
     const service = transport(document(initial))
@@ -548,7 +571,8 @@ describe('settings card with real React state and effects', () => {
       return method === 'keyStatus' ? { status: 'ok', configured: true, writable: true } : { status: 'ok', models: [] }
     })
     const { renderer } = await mount(settings.remote, undefined, control)
-    expect(reads).toBe(0)
+    // 默认页签是 AI Studio，挂载即读取一次本地用量。
+    expect(reads).toBe(1)
     await act(async () => { await button(renderer, 'AI Studio').props.onClick() })
     const current = () => JSON.stringify(renderer.toJSON())
     for (const text of ['最近 1 分钟', 'Pacific 今日（2026-11-27）', '上游输入 token 未报告', '0 输入 token', 'SSE · gemini-4-argon', '1.25 秒', 'https://aistudio.google.com/rate-limit', 'https://aistudio.google.com/usage']) expect(current()).toContain(text)

@@ -10,6 +10,7 @@ import { ProxyConfigError } from '../runtime/proxy-env.js'
 import { filterConfiguredVertexModelsForLocation, listConfiguredVertexModels } from './catalog.js'
 import { discoverVertexModels } from './discovery.js'
 import { resolveVertexScope } from './environment.js'
+import type { VertexRateLimitDetails, VertexUsageStore } from './usage.js'
 import { validVertexScope, vertexStreamUrl, VERTEX_LABEL, VERTEX_PROVIDER_ID } from './endpoints.js'
 import type { VertexTarget } from './endpoints.js'
 import { vertexReplayBlocks, vertexReplayState } from './replay.js'
@@ -23,6 +24,9 @@ interface VertexAdapterOptions {
   settings: VertexSettingsBus
   token(signal: AbortSignal): Promise<string>
   fetch: typeof fetch
+  usage: VertexUsageStore
+  /** 配置身份键（项目 | 区域 | 密钥路径）：变化时开启新的用量统计区间。 */
+  usageIdentity(): string
 }
 
 type VertexModel = ReturnType<typeof listConfiguredVertexModels>[number]
@@ -43,6 +47,7 @@ export class VertexAdapter extends LlmAdapter {
     this.generation.abort()
     this.generation = new AbortController()
     this.identity = key
+    this.options.usage.activate(this.options.usageIdentity())
   }
 
   dispose(): void { this.disposed = true; this.generation.abort() }
@@ -136,14 +141,24 @@ export class VertexAdapter extends LlmAdapter {
       const token = await this.options.token(signal)
       this.syncScope()
       if (signal.aborted) { yield finishChunk('aborted', 'CANCELLED'); return }
+      const attempt = this.options.usage.start(target.wireModel)
       const response = await this.post(vertexStreamUrl(target), token, target, request, transport, requestSignal)
       if (requestSignal.aborted) {
         void response.body?.cancel().catch(() => undefined)
         signal.throwIfAborted()
         throw llmError('等待 Vertex AI 响应超时', 'TIMEOUT')
       }
-      if (!response.ok) throw await statusError(response, requestSignal)
-      yield* streamResponse(response, requestSignal, target)
+      if (!response.ok) {
+        if (response.status === 429) {
+          const details = await readVertexRateLimit(response, requestSignal)
+          if (details !== undefined) this.options.usage.record429(attempt, 'http', details)
+        }
+        throw await statusError(response, requestSignal)
+      }
+      for await (const chunk of streamResponse(response, requestSignal, target, attempt, this.options.usage)) {
+        if (chunk.type === 'usage') this.options.usage.reportUsage(attempt, target.wireModel, chunk.usage)
+        yield chunk
+      }
     } catch (error) {
       if (signal.aborted) { yield finishChunk('aborted', 'CANCELLED'); return }
       throw vertexError(error)
@@ -175,14 +190,21 @@ export class VertexAdapter extends LlmAdapter {
   }
 }
 
-async function* streamResponse(response: Response, signal: AbortSignal, target: VertexTarget): AsyncGenerator<StreamChunk> {
+async function* streamResponse(response: Response, signal: AbortSignal, target: VertexTarget, attempt: number | undefined, usage: VertexUsageStore): AsyncGenerator<StreamChunk> {
+  let limitedFrame = false
   const { finish, eventError, states, sawDone } = yield* assembleGeminiStream(response, {
     signal, sse: { signal, idleTimeoutMs: 240_000, totalTimeoutMs: 600_000, maxBytes: 64 * 1024 * 1024, maxFrameBytes: 2 * 1024 * 1024 },
     blocks: BLOCKS, hasEmitted: { value: false }, label: VERTEX_LABEL,
+    onEventData: (data) => {
+      const details = inspectVertexRateLimit(data)
+      if (details === undefined) return
+      limitedFrame = true
+      if (attempt !== undefined) usage.record429(attempt, 'sse', details)
+    },
   })
   if (signal.aborted) { yield finishChunk('aborted', 'CANCELLED'); return }
   if (eventError !== undefined) {
-    const code = eventError.contextWindowExceeded === true ? CONTEXT_WINDOW_EXCEEDED_CODE : safeProviderErrorCode(eventError.code, eventError.status)
+    const code = limitedFrame ? 'RATE_LIMIT' : eventError.contextWindowExceeded === true ? CONTEXT_WINDOW_EXCEEDED_CODE : safeProviderErrorCode(eventError.code, eventError.status)
     yield finishChunk('error', code, eventError.status)
     return
   }
@@ -238,6 +260,58 @@ async function readForbiddenGate(response: Response, signal: AbortSignal): Promi
     if (/eligible paid billing account/u.test(detail)) return 'billing'
     if (/aiplatform\.endpoints\.predict/u.test(detail)) return 'iam'
     return undefined
+  } catch { return undefined }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 从 google.rpc.Error 详情中提取配额信息（quotaMetric / quotaId / quotaValue / RetryInfo）。 */
+function parseQuotaDetails(error: Record<string, unknown> | undefined): VertexRateLimitDetails | undefined {
+  if (error === undefined || !Array.isArray(error.details)) return undefined
+  let result: VertexRateLimitDetails | undefined
+  for (const raw of error.details.slice(0, 32)) {
+    if (!isRecord(raw)) continue
+    if (raw['@type'] === 'type.googleapis.com/google.rpc.RetryInfo' && typeof raw.retryDelay === 'string'
+      && /^\d{1,12}(?:\.\d{1,9})?s$/u.test(raw.retryDelay)) {
+      const ms = Math.ceil(Number(raw.retryDelay.slice(0, -1)) * 1000)
+      if (Number.isSafeInteger(ms) && ms >= 0) result = { retryAfterMs: ms, ...result }
+    }
+    if (raw['@type'] === 'type.googleapis.com/google.rpc.QuotaFailure' && Array.isArray(raw.violations)) {
+      for (const violation of raw.violations.slice(0, 8)) {
+        if (!isRecord(violation)) continue
+        result ??= {}
+        if (typeof violation.quotaMetric === 'string') result.quotaMetric = violation.quotaMetric.slice(0, 300)
+        if (typeof violation.quotaId === 'string') result.quotaId = violation.quotaId.slice(0, 200)
+        if (typeof violation.quotaValue === 'string') result.quotaValue = violation.quotaValue.slice(0, 50)
+      }
+    }
+  }
+  return result
+}
+
+/** HTTP 429 的响应体配额详情（含 Retry-After 头）。 */
+async function readVertexRateLimit(response: Response, signal: AbortSignal): Promise<VertexRateLimitDetails | undefined> {
+  try {
+    const text = await readProxyText(response, { signal, maxBytes: 64 * 1024, totalTimeoutMs: 5_000 })
+    const raw: unknown = JSON.parse(text)
+    const error = isRecord(raw) && isRecord(raw.error) ? raw.error : undefined
+    const details = parseQuotaDetails(error)
+    if (details !== undefined) return details
+    const header = response.headers.get('retry-after')
+    if (header !== null && /^\d{1,10}$/u.test(header)) return { retryAfterMs: Number(header) * 1000 }
+    return undefined
+  } catch { return undefined }
+}
+
+/** SSE 帧内 error.details 的配额详情。 */
+function inspectVertexRateLimit(data: string): VertexRateLimitDetails | undefined {
+  try {
+    const raw: unknown = JSON.parse(data)
+    if (!isRecord(raw)) return undefined
+    const error = isRecord(raw.error) ? raw.error : isRecord(raw.response) && isRecord(raw.response.error) ? raw.response.error : undefined
+    return parseQuotaDetails(error)
   } catch { return undefined }
 }
 

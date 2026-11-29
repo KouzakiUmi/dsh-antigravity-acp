@@ -5,6 +5,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { AdapterRequestOptions } from '../src/adapter/request-options.js'
 import type { ModelOverride } from '../src/settings.js'
 import { VertexAdapter } from '../src/vertex/adapter.js'
+import { VertexUsageStore } from '../src/vertex/usage.js'
 import { listConfiguredVertexModels } from '../src/vertex/catalog.js'
 import type { VertexSettingsBus } from '../src/vertex/settings-bus.js'
 
@@ -23,7 +24,8 @@ function fixture() {
   }
   const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => sse(event([{ text: 'hello' }], 'STOP')))
   const token = vi.fn<(signal: AbortSignal) => Promise<string>>().mockResolvedValue('fixture-token')
-  return { state, fetch, token, adapter: new VertexAdapter({ settings, fetch, token }) }
+  const usage = new VertexUsageStore()
+  return { state, fetch, token, usage, adapter: new VertexAdapter({ settings, fetch, token, usage, usageIdentity: () => 'fixture' }) }
 }
 
 async function collect(stream: AsyncIterable<StreamChunk>) {
@@ -56,6 +58,32 @@ describe('Vertex AI standard Gemini stream', () => {
     state.location = 'us'
     await collect(adapter.stream(prompt))
     expect(fetch.mock.calls[3]?.[0]).toBe(`https://aiplatform.us.rep.googleapis.com${path}us${modelPath}`)
+  })
+
+  it('records local usage from stream usageMetadata and structured 429 details', async () => {
+    const { adapter, fetch, usage } = fixture()
+    fetch.mockImplementationOnce(async () => sse(event([{ text: 'hello' }], 'STOP'), { usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 } }))
+    const chunks = await collect(adapter.stream(prompt))
+    expect(chunks).toContainEqual(expect.objectContaining({ type: 'usage', usage: expect.objectContaining({ inputTokens: 10, outputTokens: 5 }) }))
+    expect(usage.snapshot()).toMatchObject({
+      models: [{ model: wire, today: { requests: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15, reportedRequests: 1 } }],
+      today: { requests: 1, inputTokens: 10, outputTokens: 5 },
+    })
+
+    fetch.mockImplementationOnce(async () => new Response(JSON.stringify({ error: { code: 429, details: [
+      { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaMetric: 'aiplatform.googleapis.com/global_generate_content_requests_per_minute_per_project_per_base_model', quotaId: '/min/project/base_model', quotaValue: '600' }] },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '2.5s' },
+    ] } }), { status: 429, headers: { 'content-type': 'application/json' } }))
+    await expect(collect(adapter.stream(prompt))).rejects.toMatchObject({ code: 'RATE_LIMIT' })
+    expect(usage.snapshot().last429).toMatchObject({
+      source: 'http',
+      model: wire,
+      retryAfterMs: 2500,
+      quotaId: '/min/project/base_model',
+      quotaValue: '600',
+      quotaMetric: 'aiplatform.googleapis.com/global_generate_content_requests_per_minute_per_project_per_base_model',
+    })
+    expect(usage.snapshot().today).toMatchObject({ requests: 2, reportedRequests: 1 })
   })
 
   it('replays real signatures and upstream IDs through host assembly, but isolates project, region and provider', async () => {

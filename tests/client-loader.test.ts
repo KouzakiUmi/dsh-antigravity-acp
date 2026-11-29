@@ -419,6 +419,9 @@ describe('贡献型 remote 的客户端挂载', () => {
       'dsh-bundle-antigravity-host#agyAistudio/keyStatus',
       'dsh-bundle-antigravity-host#agyAistudio/usage',
       'dsh-bundle-antigravity-host#agyVertex/models',
+      'dsh-bundle-antigravity-host#agyVertex/usage',
+      'dsh-bundle-antigravity-host#agyVertex/quotas',
+      'dsh-bundle-antigravity-host#agyVertex/pricing',
     ])
     expect(call.package).toBe('dsh-bundle-antigravity-host')
     expect(call.descriptors?.[0]?.method).toBe('models')

@@ -70,6 +70,16 @@ dsh plugin --profile web add ./dsh-bundle-antigravity-host-0.2.0.tgz
 
 凭据文件支持 `authorized_user`（用 refresh token 换 access token）与 `service_account`（用私钥签 JWT 换断言）两种类型；换发在进程内完成，token 只留在内存，不进日志。第 1 步显式配置了密钥时，文件缺失、不可解析或换发失败都直接报 AUTH 可读错误，**不静默退回第 2–4 步**——用户指定了身份来源，换回别的身份会拿到难以排查的权限错误。
 
+### 用量、配额与费用估算
+
+Vertex AI 页底部提供三块信息，数据全部由本插件进程获取：
+
+- **本地用量**：按模型累计每次响应 `usageMetadata` 里的输入 / 输出 / 思考 token 与请求数，按太平洋日滚动（与 Google 计费日一致），每 30 秒自动刷新；Host 重启后归零。429 会记录配额指标、限额 ID 与限额值（如上游提供），以及建议等待时间。
+- **配额限额**：通过 Service Usage API（`consumerQuotaMetrics`）读取 `aiplatform.googleapis.com` 的每模型 RPM / TPM / 每日 token 限额，并尝试用 Cloud Monitoring 读取最近 1 小时用量。Google 仅对部分项目导出配额用量，为空时以控制台「配额与系统限制」为准。
+- **费用估算**：把本地累计 token 乘以 Billing Catalog 中 Vertex AI 的标准在线文本单价（服务 ID `C7E2-9256-1C43`）。估算值**不是账单**：不含批量 / 缓存 / Priority / Flex / 长上下文等价目，也不含合同折扣与汇率差异。价格目录首次获取需下载约一万条 SKU（可能耗时数分钟），之后在本机缓存 24 小时（`~/.cache/dsh-antigravity-acp/vertex-pricing.json`）。
+
+AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的同样是本 Host 进程的请求数与上游报告的输入 token，并在 429 时展示上游返回的配额详情。两边的统计都只覆盖本插件发出的请求，不是项目总量。
+
 ## 模型目录与请求项
 
 设置页的模型列表把启用项放在前面。「旧版」表示默认隐藏的历史聊天型号，仍可手动启用；有独立即将下线日期的型号显示「即将下线」。AI Studio 与 Vertex AI 默认只开启 Gemini 4 文本对话模型。专用的图像生成、语音、视频、音乐和向量嵌入模型不会出现在聊天选择器。

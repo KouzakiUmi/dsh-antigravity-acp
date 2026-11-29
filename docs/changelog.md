@@ -14,7 +14,8 @@
 - **删除额度药丸与额度取数**：对话输入框旁的额度药丸、设置页「额度」页、`agyQuota` 的套餐额度与 AI Credits 取数全部移除；两条 API 路由的用量只保留 AI Studio 的本地内存计量（生成尝试、上游输入 token、最近限流）。
 - **设置页精简为两页**：移除全局「模型」页（ACP / 代理时代的模型目录与退役补行）、「连接」页与「高级」页；代理设置并入 Vertex AI 页底部的「网络与 CLI」分组。设置页只剩「AI Studio」与「Vertex AI」两个页签，不再有全局模型列表、连接状态、普通配置指引与额度面板。
 - **保留**：`modelOverrides`（含 `aistudio-` / `vertex-ai-` 前缀键）、`proxyUrl` / `proxyBypass`（两条 HTTP 路由出网仍用）、Colab 组件行与其 `executable` / `session` 配置。
-- **验证**：`npm run typecheck` 与 `npm run build` 通过；`npx vitest run` 为 25 文件 / 299 项全绿。模块结构：`src/` 下只剩 `adapter/`、`aistudio/`、`client-i18n/`、`colab/`、`runtime/`、`vertex/`、`proxy/`，其中 `proxy/` 只剩 `gemini-stream` / `gemini-parts` / `transport`。真实 Vertex AI 生成与桌面 GUI 待实机验收。
+- **Vertex AI 用量、配额与费用估算**：Vertex AI 页新增「用量、配额与费用估算」面板——本地按模型累计 `usageMetadata` token（太平洋日滚动）；读取 Service Usage API 的每模型 RPM / TPM / 每日 token 限额；尝试读取 Cloud Monitoring 最近 1 小时配额用量；可选下载 Billing Catalog 目录价（服务 ID `C7E2-9256-1C43`，本机缓存 24 小时）估算今日费用（估算值非账单）。429 详情（配额指标 / 限额 ID / 限额值 / 建议等待时间）同时记录到 Vertex 与 AI Studio 的用量面板，且配额字段经过格式过滤与脱敏，不回显认证文本。
+- **验证**：`npm run typecheck` 与 `npm run build` 通过；`npx vitest run` 为 27 个文件 / 308 项全绿。模块结构：`src/` 下只剩 `adapter/`、`aistudio/`、`client-i18n/`、`colab/`、`runtime/`、`vertex/`、`proxy/`，其中 `proxy/` 只剩 `gemini-stream` / `gemini-parts` / `transport`。真实 Vertex AI 生成（`gemini-3.7-flash@global`）与 Service Usage / Cloud Monitoring / Billing Catalog API 已实测；桌面 GUI 待实机验收。
 
 ## 0.1.58 · 2026-11-29
 

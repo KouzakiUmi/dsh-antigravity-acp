@@ -115,7 +115,10 @@ function parseUsageResult(value: unknown): AistudioUsageResult {
   const last = value.last429
   if (last !== undefined && (!isRecord(last) || !model(last.model) || typeof last.at !== 'string' || !Number.isFinite(Date.parse(last.at))
     || (last.source !== 'http' && last.source !== 'sse') || (last.retryAfterMs !== undefined && !count(last.retryAfterMs))
-    || (last.quotaFailure !== undefined && last.quotaFailure !== true))) throw invalid()
+    || (last.quotaFailure !== undefined && last.quotaFailure !== true)
+    || (last.quotaMetric !== undefined && (typeof last.quotaMetric !== 'string' || last.quotaMetric.length > 300))
+    || (last.quotaId !== undefined && (typeof last.quotaId !== 'string' || last.quotaId.length > 200))
+    || (last.quotaValue !== undefined && (typeof last.quotaValue !== 'string' || last.quotaValue.length > 50)))) throw invalid()
   return value as unknown as AistudioUsageResult
 }
 

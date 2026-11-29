@@ -591,6 +591,9 @@ window.__ModuleLoader__.load({
           t('最近一次 429：{at}（{source} · {model}）', { at: last.at.replace('T', ' ').replace('Z', ' UTC'), source: last.source.toUpperCase(), model: modelText(last.model) }),
           last.retryAfterMs === undefined ? null : t('上游建议等待 {seconds} 秒', { seconds: String(last.retryAfterMs / 1000) }),
           last.quotaFailure ? t('上游报告配额限制') : null,
+          last.quotaId === undefined ? null : t('限额 {quotaId}', { quotaId: last.quotaId }),
+          last.quotaValue === undefined ? null : t('限额值 {quotaValue}', { quotaValue: last.quotaValue }),
+          last.quotaMetric === undefined ? null : t('指标 {quotaMetric}', { quotaMetric: last.quotaMetric }),
         ].filter(Boolean).join(' · ')))
     }
 
@@ -645,6 +648,162 @@ window.__ModuleLoader__.load({
           scopeDirty ? t('请先保存 Vertex AI 项目和区域，再拉取模型。') : t(state.text, state.params)) : null)
     }
 
+    function formatVertexNumber(value) {
+      return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString() : '—'
+    }
+    function formatVertexMoney(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+      if (value > 0 && value < 0.01) return '$' + value.toFixed(4)
+      return '$' + value.toFixed(2)
+    }
+    function formatVertexQuotaDimensions(dimensions) {
+      const base = dimensions?.base_model ?? dimensions?.base_model_id_and_resolution
+      if (base !== undefined) return base
+      return Object.entries(dimensions ?? {}).map(([key, value]) => `${key}=${String(value)}`).join(', ')
+    }
+
+    function VertexUsagePanel({ active, readUsage, readQuotas, readPricing, scopeJson, models }) {
+      const scope = React.useMemo(() => {
+        try { return JSON.parse(scopeJson) } catch { return undefined }
+      }, [scopeJson])
+      const modelList = React.useMemo(() => (Array.isArray(models) ? models : []), [models])
+      const [usage, setUsage] = React.useState(undefined)
+      const [quota, setQuota] = React.useState(undefined)
+      const [pricing, setPricing] = React.useState(undefined)
+      const [usageBusy, setUsageBusy] = React.useState(false)
+      const [quotaBusy, setQuotaBusy] = React.useState(false)
+      const [pricingBusy, setPricingBusy] = React.useState(false)
+      const activeRef = React.useRef(false)
+      const usagePending = React.useRef(false)
+      const quotaPending = React.useRef(false)
+      const pricingPending = React.useRef(false)
+
+      const refreshUsage = React.useCallback(async () => {
+        if (!readUsage || usagePending.current) return
+        usagePending.current = true
+        setUsageBusy(true)
+        try {
+          const next = await readUsage()
+          if (activeRef.current) setUsage(next)
+        } catch {
+          if (activeRef.current) setUsage({ status: 'error' })
+        } finally {
+          usagePending.current = false
+          if (activeRef.current) setUsageBusy(false)
+        }
+      }, [readUsage])
+
+      const refreshQuotas = React.useCallback(async () => {
+        if (!readQuotas || quotaPending.current || scope === undefined) return
+        quotaPending.current = true
+        setQuotaBusy(true)
+        try {
+          const next = await readQuotas(scope, modelList)
+          if (activeRef.current) setQuota(next)
+        } catch {
+          if (activeRef.current) setQuota({ status: 'error', message: '读取配额失败。' })
+        } finally {
+          quotaPending.current = false
+          if (activeRef.current) setQuotaBusy(false)
+        }
+      }, [readQuotas, scope, modelList])
+
+      const refreshPricing = React.useCallback(async (force) => {
+        if (!readPricing || pricingPending.current) return
+        pricingPending.current = true
+        setPricingBusy(true)
+        try {
+          const next = await readPricing(force)
+          if (activeRef.current) setPricing(next)
+        } catch {
+          if (activeRef.current) setPricing({ status: 'error' })
+        } finally {
+          pricingPending.current = false
+          if (activeRef.current) {
+            setPricingBusy(false)
+            void refreshUsage()
+          }
+        }
+      }, [readPricing, refreshUsage])
+
+      React.useEffect(() => {
+        activeRef.current = true
+        if (!active) return () => { activeRef.current = false }
+        void refreshUsage()
+        void refreshQuotas()
+        void refreshPricing(false)
+        const timer = setInterval(() => {
+          if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+            void refreshUsage()
+            void refreshQuotas()
+          }
+        }, 30_000)
+        return () => { activeRef.current = false; clearInterval(timer) }
+      }, [active, refreshUsage, refreshQuotas, refreshPricing])
+
+      const usageOk = usage?.status === 'ok'
+      const cost = usageOk ? usage.cost : undefined
+      const costByModel = new Map((cost?.models ?? []).map(item => [item.model, item.cost]))
+      const pricingLoaded = pricing?.status === 'ok'
+      const last = usageOk ? usage.last429 : undefined
+      const quotaOk = quota?.status === 'ok'
+
+      return h('section', { 'aria-label': t('Vertex AI 用量与费用'), style: { display: active ? 'grid' : 'none', gap: '10px' } },
+        h(SectionHeading, { title: t('用量、配额与费用估算'), description: t('本地统计此 Host 进程发出的请求；Host 重启后归零。') ,
+          action: h('button', { type: 'button', style: ACTION, 'aria-label': t('刷新 Vertex AI 用量与配额'), 'aria-busy': usageBusy || quotaBusy || undefined,
+            disabled: usageBusy || quotaBusy || !readUsage, onClick: () => { void refreshUsage(); void refreshQuotas() } }, t(usageBusy || quotaBusy ? '刷新中…' : '刷新')) }),
+        h('div', { style: { ...PANEL, display: 'grid', gap: '10px' } },
+          !usageOk
+            ? h('p', { role: 'status', style: { margin: 0 } }, usage?.status === 'error' ? t('读取本地用量失败，可刷新重试。') : t('正在读取本地用量…'))
+            : h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', textAlign: 'start' }, 'aria-label': t('Vertex AI 本地用量') },
+              h('thead', null, h('tr', null, ...[t('模型'), t('今日请求'), t('输入 token'), t('输出 token'), t('费用估算')].map(title =>
+                h('th', { key: title, scope: 'col', style: { textAlign: 'start' } }, title)))),
+              h('tbody', null,
+                ...usage.models.map(row => h('tr', { key: row.model },
+                  h('th', { scope: 'row', style: { textAlign: 'start', overflowWrap: 'anywhere' } }, row.model),
+                  h('td', null, formatVertexNumber(row.today.requests)),
+                  h('td', null, formatVertexNumber(row.today.inputTokens)),
+                  h('td', null, formatVertexNumber(row.today.outputTokens + row.today.reasoningTokens)),
+                  h('td', null, cost === undefined ? '—' : formatVertexMoney(costByModel.get(row.model))))),
+                h('tr', { key: '__total' },
+                  h('th', { scope: 'row', style: { textAlign: 'start' } }, t('全部模型')),
+                  h('td', null, formatVertexNumber(usage.today.requests)),
+                  h('td', null, formatVertexNumber(usage.today.inputTokens)),
+                  h('td', null, formatVertexNumber(usage.today.outputTokens + usage.today.reasoningTokens)),
+                  h('td', null, cost === undefined ? '—' : formatVertexMoney(cost.total)))))),
+          cost !== undefined ? h('p', { style: { margin: 0, overflowWrap: 'anywhere' } },
+            t('今日费用估算：{amount} {currency}；按 Google Cloud 目录单价估算，不是账单金额。', { amount: formatVertexMoney(cost.total), currency: cost.currency }),
+            cost.missing.length > 0 ? ' ' + t('无价格数据的模型：{models}', { models: cost.missing.join('、') }) : null) : null,
+          !pricingLoaded
+            ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+                h('button', { type: 'button', style: ACTION, disabled: pricingBusy || !readPricing, onClick: () => { void refreshPricing(true) } },
+                  t(pricingBusy ? '正在获取价格目录…首次约需 1-3 分钟' : '获取价格目录以估算费用')),
+                pricing?.status === 'error' ? h('span', { style: { opacity: .7, fontSize: '11.5px' } }, t(pricing.message || '价格目录未加载。')) : null)
+            : h('p', { style: { margin: 0 } }, t('价格目录更新于 {time}', { time: pricing.fetchedAt.replace('T', ' ').replace('Z', ' UTC') })),
+          last !== undefined ? h('p', { style: { margin: 0, overflowWrap: 'anywhere' } }, [
+            t('最近一次 429：{at}（{model}）', { at: last.at.replace('T', ' ').replace('Z', ' UTC'), model: last.model ?? t('未知模型') }),
+            last.retryAfterMs === undefined ? null : t('建议等待 {seconds} 秒', { seconds: String(Math.round(last.retryAfterMs / 1000)) }),
+            last.quotaId === undefined ? null : t('限额 {quotaId}', { quotaId: last.quotaId }),
+            last.quotaValue === undefined ? null : t('限额值 {quotaValue}', { quotaValue: last.quotaValue }),
+          ].filter(Boolean).join(' · ')) : null,
+          h('div', { style: { display: 'grid', gap: '6px' } },
+            h('strong', null, t('配额限额（Service Usage）')),
+            !quotaOk
+              ? h('p', { role: 'status', style: { margin: 0 } }, quota?.status === 'error' ? t('读取配额失败：{message}', { message: quota.message ?? '' }) : t('正在读取配额限额…'))
+              : quota.metrics.length === 0
+                ? h('p', { style: { margin: 0 } }, t('未读取到适用的配额指标。'))
+                : quota.metrics.map(metric => h('div', { key: metric.metric, style: { display: 'grid', gap: '2px' } },
+                    h('span', null, metric.displayName || metric.metric, ' ', h('span', { style: { opacity: .65 } }, metric.unit)),
+                    metric.limits.filter(limit => !limit.dimensions).map((limit, index) => h('span', { key: index, style: { opacity: .8 } }, t('限额：{value}', { value: formatVertexNumber(limit.value) }))),
+                    metric.limits.filter(limit => limit.dimensions).slice(0, 8).map((limit, index) => h('span', { key: `m${index}`, style: { opacity: .8 } },
+                      `${formatVertexQuotaDimensions(limit.dimensions)}: ${formatVertexNumber(limit.value)}`)))),
+            quotaOk && quota.usage.length > 0 ? h('div', { style: { display: 'grid', gap: '2px' } },
+              h('strong', null, t('Cloud Monitoring 最近 1 小时用量')),
+              ...quota.usage.slice(0, 8).map((point, index) => h('span', { key: index, style: { opacity: .8 } },
+                `${point.metric.split('/').pop() ?? point.metric}${point.dimensions.base_model ? ` · ${point.dimensions.base_model}` : ''}: ${formatVertexNumber(point.value)}`)))
+              : quotaOk ? h('p', { style: { margin: 0, opacity: .7 } }, t('Cloud Monitoring 未返回配额用量数据（Google 仅对部分项目导出）；请以控制台「配额与系统限制」为准。')) : null)))
+    }
+
     function AntigravitySettingsCard(props) {
       React.useSyncExternalStore(subscribeLocale, resolveLocale, resolveLocale)
       const remote = props.remote
@@ -663,7 +822,7 @@ window.__ModuleLoader__.load({
       const [dirtyKeys, setDirtyKeys] = React.useState([])
       const [conflicts, setConflicts] = React.useState([])
       // 设置分页。非活动页只隐藏、不卸载：草稿、保存与控件覆盖测试都依赖字段始终挂载。
-      const [settingsPage, setSettingsPage] = React.useState('connection')
+      const [settingsPage, setSettingsPage] = React.useState('aistudio')
       const settingsVersion = React.useRef(0)
       const savingRef = React.useRef(false)
       const refreshAfterSave = React.useRef(false)
@@ -1047,7 +1206,15 @@ window.__ModuleLoader__.load({
              h(VertexCatalogAction, { key: `${savedVertexScope}:${vertexScopeDirty}`, readModels: props.readVertexModels,
                scope: savedVertexScope, scopeDirty: vertexScopeDirty, disabled: editingDisabled, mergeModels: mergeVertexModels }),
             h(ModelOverrideList, { rows: vertexModelRows(draft.vertexModels), overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
-              emptyHint: '填写 Gemini 发布商模型 ID 后，这里会显示可编辑的模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' }))),
+              emptyHint: '填写 Gemini 发布商模型 ID 后，这里会显示可编辑的模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' })),
+          h(VertexUsagePanel, {
+            active: settingsPage === 'vertex',
+            readUsage: props.readVertexUsage,
+            readQuotas: props.readVertexQuotas,
+            readPricing: props.readVertexPricing,
+            scopeJson: savedVertexScope,
+            models: draft.vertexModels,
+          })),
       )}
 
     const PANEL = { padding: '12px 14px', borderRadius: '12px', border: '1px solid color-mix(in srgb, currentColor 12%, transparent)', background: 'color-mix(in srgb, currentColor 4%, transparent)' }
@@ -1215,11 +1382,97 @@ window.__ModuleLoader__.load({
       result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexModelsResult`, parseVertexModelsResult),
     }
 
+    function parseVertexEmptyRequest(value) {
+      if (value === undefined || value === null) return {}
+      if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid request')
+      return {}
+    }
+
+    function parseVertexQuotaRequest(value) {
+      if (value === undefined || value === null) return undefined
+      if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid AgYVertexQuotaRequest')
+      const scope = parseVertexModelsRequest(value.scope)
+      let models
+      if (value.models !== undefined) {
+        if (!Array.isArray(value.models) || value.models.length > 256 || !value.models.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)) throw new TypeError('Invalid AgYVertexQuotaRequest.models')
+        models = value.models
+      }
+      return { scope, ...(models === undefined ? {} : { models }) }
+    }
+
+    function parseVertexPricingRequest(value) {
+      if (value === undefined || value === null) return {}
+      if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid AgYVertexPricingRequest')
+      if (value.refresh !== undefined && typeof value.refresh !== 'boolean') throw new TypeError('Invalid AgYVertexPricingRequest.refresh')
+      return { ...(value.refresh === undefined ? {} : { refresh: value.refresh }) }
+    }
+
+    function parseVertexUsageResult(value) {
+      if (value?.status === 'error') return { status: 'error' }
+      if (value?.status !== 'ok' || !Array.isArray(value.models)) throw new Error(msg('Vertex AI 用量返回格式无效'))
+      return value
+    }
+
+    function parseVertexQuotaResult(value) {
+      if (value?.status === 'error') return { status: 'error', message: value.message }
+      if (value?.status !== 'ok' || !Array.isArray(value.metrics) || !Array.isArray(value.usage)) throw new Error(msg('Vertex AI 配额返回格式无效'))
+      return value
+    }
+
+    function parseVertexPricingResult(value) {
+      if (value?.status === 'error') return { status: 'error', message: value.message }
+      if (value?.status !== 'ok' || typeof value.models !== 'object' || value.models === null || Array.isArray(value.models)) throw new Error(msg('Vertex AI 价格返回格式无效'))
+      return value
+    }
+
+    const AGY_VERTEX_USAGE = {
+      id: `${CLIENT_PACKAGE}#agyVertex/usage`,
+      service: 'agyVertex', namespace: 'agyVertex', method: 'usage',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${CLIENT_PACKAGE}#AgYVertexUsageRequest`, parseVertexEmptyRequest) }],
+      result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexUsageResult`, parseVertexUsageResult),
+    }
+    const AGY_VERTEX_QUOTAS = {
+      id: `${CLIENT_PACKAGE}#agyVertex/quotas`,
+      service: 'agyVertex', namespace: 'agyVertex', method: 'quotas',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${CLIENT_PACKAGE}#AgYVertexQuotaRequest`, parseVertexQuotaRequest) }],
+      result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexQuotaResult`, parseVertexQuotaResult),
+    }
+    const AGY_VERTEX_PRICING = {
+      id: `${CLIENT_PACKAGE}#agyVertex/pricing`,
+      service: 'agyVertex', namespace: 'agyVertex', method: 'pricing',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${CLIENT_PACKAGE}#AgYVertexPricingRequest`, parseVertexPricingRequest) }],
+      result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexPricingResult`, parseVertexPricingResult),
+    }
+
     function makeVertexModelsReader(ctx) {
       return async (scope) => {
         const service = ctx.get('remote.agyVertex')
         if (typeof service?.models !== 'function') return { status: 'error', message: t('Vertex AI 目录服务未就绪。') }
         return await withTimeout(service.models(scope), 60_000, msg('Vertex AI 目录读取失败，请重试。'))
+      }
+    }
+    function makeVertexUsageReader(ctx) {
+      return async () => {
+        const service = ctx.get('remote.agyVertex')
+        if (typeof service?.usage !== 'function') return { status: 'error', message: t('Vertex AI 用量服务未就绪。') }
+        return await withTimeout(service.usage(), 15_000, msg('读取 Vertex AI 用量超时，请重试。'))
+      }
+    }
+    function makeVertexQuotaReader(ctx) {
+      return async (scope, models) => {
+        const service = ctx.get('remote.agyVertex')
+        if (typeof service?.quotas !== 'function') return { status: 'error', message: t('Vertex AI 配额服务未就绪。') }
+        return await withTimeout(service.quotas({ scope, models }), 75_000, msg('读取 Vertex AI 配额超时，请重试。'))
+      }
+    }
+    function makeVertexPricingReader(ctx) {
+      return async (refresh) => {
+        const service = ctx.get('remote.agyVertex')
+        if (typeof service?.pricing !== 'function') return { status: 'error', message: t('Vertex AI 价格服务未就绪。') }
+        return await withTimeout(service.pricing({ refresh: refresh === true }), refresh ? 600_000 : 15_000, msg('读取 Vertex AI 价格超时，请重试。'))
       }
     }
 
@@ -1286,12 +1539,15 @@ window.__ModuleLoader__.load({
         }, 'antigravity: scoped control styles')
         const aistudioControl = makeAistudioControlReader(ctx)
         const readVertexModels = makeVertexModelsReader(ctx)
+        const readVertexUsage = makeVertexUsageReader(ctx)
+        const readVertexQuotas = makeVertexQuotaReader(ctx)
+        const readVertexPricing = makeVertexPricingReader(ctx)
         // 挂载本包贡献的 remote（幂等，随 fiber 一起 dispose）。挂载失败不影响其它卡片：
         // 设置页的目录 / key 操作会自行超时并给出可读原因。
         try {
           const mounted = ctx.remote.$mount({
             package: CLIENT_PACKAGE,
-            descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS],
+            descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS, AGY_VERTEX_USAGE, AGY_VERTEX_QUOTAS, AGY_VERTEX_PRICING],
           })
           ctx.effect(() => mounted, 'antigravity-acp: mount remote')
         } catch (error) {
@@ -1306,7 +1562,7 @@ window.__ModuleLoader__.load({
                   id: 'antigravity-acp',
                   order: 42,
                   label: () => 'Antigravity',
-                  inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels }),
+                  inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels, readVertexUsage, readVertexQuotas, readVertexPricing }),
                 },
                 AntigravitySettingsCard,
               ),

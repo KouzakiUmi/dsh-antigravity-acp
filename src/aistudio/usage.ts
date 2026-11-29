@@ -14,6 +14,10 @@ export interface AistudioUsageCounts {
 export interface AistudioRateLimitDetails {
   retryAfterMs?: number
   quotaFailure?: true
+  /** 上游在 429 详情里报告的配额指标 / 限额 ID / 限额值。 */
+  quotaMetric?: string
+  quotaId?: string
+  quotaValue?: string
 }
 export interface AistudioRateLimit extends AistudioRateLimitDetails {
   at: string

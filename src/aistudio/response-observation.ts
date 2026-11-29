@@ -47,12 +47,36 @@ export function redactAistudioError(text: string, key?: string): string {
     .trim().slice(0, 300)
 }
 
+/**
+ * 429 详情里的配额字段是上游控制的自由文本；只保留机器可读的标识符形态，
+ * 其余（可能包含错误消息/凭据回显）一律丢弃。
+ */
+function quotaField(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  if (text.length === 0 || text.length > maxLength || !/^[A-Za-z0-9._:/=+-]+$/u.test(text)) return undefined
+  return redactAistudioError(text)
+}
+
 function rateLimitDetails(error: Record<string, unknown> | undefined): AistudioRateLimitDetails {
   const result: AistudioRateLimitDetails = {}
   if (!Array.isArray(error?.details)) return result
   for (const detail of error.details.slice(0, 32)) {
     if (!isRecord(detail)) continue
-    if (detail['@type'] === 'type.googleapis.com/google.rpc.QuotaFailure') result.quotaFailure = true
+    if (detail['@type'] === 'type.googleapis.com/google.rpc.QuotaFailure') {
+      result.quotaFailure = true
+      if (Array.isArray(detail.violations)) {
+        for (const violation of detail.violations.slice(0, 8)) {
+          if (!isRecord(violation)) continue
+          const metric = quotaField(violation.quotaMetric, 300)
+          const id = quotaField(violation.quotaId, 200)
+          const value = quotaField(violation.quotaValue, 50)
+          if (metric !== undefined) result.quotaMetric = metric
+          if (id !== undefined) result.quotaId = id
+          if (value !== undefined) result.quotaValue = value
+        }
+      }
+    }
     if (detail['@type'] === 'type.googleapis.com/google.rpc.RetryInfo' && typeof detail.retryDelay === 'string' && /^\d{1,12}(?:\.\d{1,9})?s$/.test(detail.retryDelay)) {
       const ms = Math.ceil(Number(detail.retryDelay.slice(0, -1)) * 1000)
       if (Number.isSafeInteger(ms)) result.retryAfterMs = ms
