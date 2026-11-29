@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import { homedir } from 'node:os'
 import { createLiveProxiedFetch } from '../runtime/proxied-fetch.js'
 import { resolveHttpsProxy } from '../runtime/proxy-env.js'
-import { readVertexAccessToken } from './adc.js'
+import { readVertexAccessToken, vertexCredentialErrorMessage } from './adc.js'
 import { VertexAdapter } from './adapter.js'
 import { validVertexScope, VERTEX_PROVIDER_ID } from './endpoints.js'
 import { AgYVertexService } from './remote.js'
@@ -63,8 +63,8 @@ function mount(ctx: Context): void {
         if (!validVertexScope(scope)) return { status: 'error', message: '请保存有效的 Vertex AI 项目与区域，或设置宿主环境变量。' }
         const accessToken = await token(controller.signal)
         return await fetchVertexQuota({ ...request, ...scope, token: accessToken, fetch, signal: controller.signal })
-      } catch {
-        return { status: 'error', message: '无法读取 Vertex AI 配额，请检查应用默认凭据（ADC）与网络。' }
+      } catch (error) {
+        return { status: 'error', message: vertexCredentialErrorMessage(error) ?? '无法读取 Vertex AI 配额，请检查应用默认凭据（ADC）与网络。' }
       } finally { clearTimeout(timer) }
     },
   }

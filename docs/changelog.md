@@ -5,6 +5,10 @@
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
 
+## 未发布
+
+- **Vertex AI**：修正 Windows 宿主的凭据路径读取，支持盘符绝对路径、外层引号、`%APPDATA%` 和带 UTF-8 BOM 的 JSON。环境变量匹配 Windows 的大小写规则；显式凭据错误时提示来源，不悄悄切换到默认用户 ADC。
+
 ## 0.1.2 · 2026-11-30
 
 - 恢复 AI Studio 与 Vertex AI 设置页的宿主接口注册；状态标记按当前页查询实际路由。

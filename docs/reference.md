@@ -56,7 +56,7 @@ dsh plugin --profile web add ./dsh-google-one-0.1.0.tgz
 设置页区分「已保存配置」「目录已读取」与「上游报错」三种状态，不用上一次成功状态代表当前仍可用。凭据或项目变化会使旧目录失效并重新读取；拉取失败保留同账户已观测目录。
 
 - AI Studio 的 key 未配置或宿主缺少凭据服务时，即使开关打开也不注册可用模型，报 AUTH 可读态。
-- Vertex AI 的 ADC 不可用时同样报 AUTH，错误里说明检查宿主 PATH 上的 Google Cloud CLI 和应用默认凭据；显式配置的服务账号密钥不可用时不退回 ADC（见下）。
+- Vertex AI 的 ADC 不可用时同样报 AUTH，错误里说明检查宿主 PATH 上的 Google Cloud CLI 和应用默认凭据；插件设置中的服务账号密钥，或 `GOOGLE_APPLICATION_CREDENTIALS` 指定的文件不可用时，不切换到默认用户 ADC（见下）。
 - 目录读取与生成是两个阶段：目录能读到不代表该模型在你的项目 / 区域可生成。
 
 ### Vertex AI 凭据查找链
@@ -137,7 +137,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 |---|---|---|
 | 模型选择器里没有本插件 | 两条路由开关都关闭，或 Client / remote 未装载 | 在设置页开启 AI Studio 或 Vertex AI 并保存；确认 Host 与 Client 同版本，开发时核对 `$mount` 与依赖，避免让贡献型 remote 等待自身。 |
 | `AUTH`（AI Studio） | 凭据服务缺席、引用名不对或 key 未配置 | 核对 `aistudioCredentialRef` 指向的凭据是否存在；宿主需装载凭据 provider（如 `dsh-credentials-local`）。日志不要附 key。 |
-| `AUTH`（Vertex AI） | ADC 不可用，或配置的 `vertexServiceAccountKey` 路径 / 内容不对 | 检查路径是否为完整的 `service_account` JSON（含 `private_key`）、宿主 PATH 上是否有 `gcloud`；显式密钥不可用时不会退回 ADC。 |
+| `AUTH`（Vertex AI） | ADC 不可用，或显式文件路径、格式或有效性有问题 | 检查路径是否为完整的 `service_account` JSON（含 `private_key`）、宿主 PATH 上是否有 `gcloud`；显式密钥不可用时不会退回 ADC。 |
 | `FORBIDDEN`（Vertex AI 403） | 账单账号不合格，或缺少 `roles/aiplatform.user` | 按错误文案区分：前者改用合格的付费账单账号，后者在 IAM 里补权限。上游原话不进入错误消息。 |
 | `INVALID_MODEL` | 模型未配置、映射目标无效或上游 404 | 在设置页重新拉取目录并选择可用型号；核对 `modelOverrides.target` 是否指向存在的 ID。 |
 | `UNSUPPORTED_MODALITY` | 请求里带了图片块 | 两条路由首期只支持文本；先把图片转成文本。 |

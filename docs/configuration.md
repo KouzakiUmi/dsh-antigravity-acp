@@ -29,7 +29,7 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 | `vertexProject` | 空 | Google Cloud 项目 ID 或编号。留空按顺序读取 DSH Host 环境变量 `GOOGLE_CLOUD_PROJECT`、`VERTEXAI_PROJECT`。项目需启用 Vertex AI API，ADC 身份需有预测权限。生成请求带 `x-goog-user-project` 头标明项目。 |
 | `vertexLocation` | 空 | 生成位置：`global`、`us`、`eu` 或如 `us-central1`。留空按顺序读取 `GOOGLE_CLOUD_LOCATION`、`VERTEXAI_LOCATION`，均为空才使用 `global`。已有显式配置优先。模型目录按所选位置裁剪：`global` 提供全部，`us` / `eu` 提供 Flash 线加 Gemini 4，单个区域只提供 2.5 线；手填模型仍按原样路由。 |
 | `vertexModels` | `[]` | 模型目录里的 Gemini 发布商模型 ID，每行一个。「拉取模型」从 Google 发布商目录读取并补充草稿，手填条目保留。保存后，默认只有 Gemini 4 文本对话型号进入选择器；其他对话型号可在列表手动启用。`modelOverrides` 使用 `vertex-ai-` 前缀。 |
-| `vertexServiceAccountKey` | 空 | Vertex AI 服务账号密钥文件路径（JSON）。留空走 ADC 查找链；填写后只使用该密钥文件，不静默退回 ADC 或 gcloud——用户指定了身份来源，换回别的身份会拿到难以排查的权限错误。路径只存字符串，密钥内容不进设置 / 日志；文件不可解析或换发失败时报 AUTH 可读错误。 |
+| `vertexServiceAccountKey` | 空 | Vertex AI 服务账号密钥文件路径（JSON）。留空走 ADC 查找链；填写后只使用该密钥文件，不静默退回 ADC 或 gcloud——用户指定了身份来源，换回别的身份会拿到难以排查的权限错误。Windows 可粘贴本机盘符绝对路径（允许外层引号、空格和中文），也可用 `%APPDATA%` 等环境变量。路径只存字符串，密钥内容不进设置 / 日志；文件不可解析或换发失败时报 AUTH 可读错误。 |
 
 示例（不包含 API key、代理密码或账号材料）：
 
@@ -71,7 +71,7 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 
 ### 路径选择顺序
 
-**Vertex 凭据：** `vertexServiceAccountKey` → `GOOGLE_APPLICATION_CREDENTIALS` → gcloud 默认 `application_default_credentials.json` → `gcloud auth application-default print-access-token`。凭据文件支持 `authorized_user`（换 refresh token）与 `service_account`（签 JWT 换断言）两种类型；token 只留在内存，不进日志。只有第一步显式配置了密钥时，失败不退回后续来源。
+**Vertex 凭据：** `vertexServiceAccountKey` → `GOOGLE_APPLICATION_CREDENTIALS` → gcloud 默认 `application_default_credentials.json` → `gcloud auth application-default print-access-token`。凭据文件支持 `authorized_user`（换 refresh token）与 `service_account`（签 JWT 换断言）两种类型；token 只留在内存，不进日志。显式设置字段只接受 `service_account` JSON。设置字段或 `GOOGLE_APPLICATION_CREDENTIALS` 指定的文件不可用时直接报告该来源，不切换到默认用户 ADC；部分联合身份凭据由 gcloud 使用同一路径读取。Windows 修改用户级环境变量后，须完全退出并从已继承新环境的进程重启 DSH；已有宿主不会自动读到新变量。也可直接填宿主路径，例如 `%APPDATA%\gcloud\vertex-runner-credentials\vertex-runner.json`。
 
 **代理：** 非空 `proxyUrl` 使用显式代理；留空按 Host 环境选择。清空字段不是“强制直连”，显式代理失败也不会静默直连。[代理行为与诊断](reference.md#出网代理)
 

@@ -29,7 +29,7 @@ const EN_UI = {
   'Gemini 发布商模型 ID': 'Gemini publisher model IDs',
   '每行一个模型 ID。模型须在所选项目与区域可用。': 'One model ID per line. Use models available to the selected project and location.',
   '服务账号密钥文件路径': 'Service account key file path',
-  '留空走 ADC 查找链（GOOGLE_APPLICATION_CREDENTIALS → gcloud 默认 ADC → gcloud CLI）。填路径则只使用该密钥，不退回 ADC。': 'Leave blank to use the ADC lookup chain (GOOGLE_APPLICATION_CREDENTIALS → gcloud default ADC → gcloud CLI). A path uses only that key and never falls back to ADC.',
+  '填写宿主上的 JSON 绝对路径（Windows 支持 %APPDATA%）；留空则读宿主的 GOOGLE_APPLICATION_CREDENTIALS，未设置时才走 gcloud 默认凭据。修改系统环境变量后请完全退出并重启 DSH。': 'Enter an absolute JSON path on the host (Windows supports %APPDATA%). Leave blank to use GOOGLE_APPLICATION_CREDENTIALS, or gcloud defaults if unset. Fully quit and reopen DSH after changing the Windows environment variable.',
   '配置 ADC': 'Set up ADC',
   'Vertex AI 模型': 'Vertex AI models',
   '拉取模型': 'Fetch models',

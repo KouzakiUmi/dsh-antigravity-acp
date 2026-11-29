@@ -1,3 +1,4 @@
+import { vertexCredentialErrorMessage } from './adc.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -219,7 +220,7 @@ export class AgYVertexService extends TypertRemoteService {
         RATE_LIMIT: 'Vertex AI 目录请求过于频繁，请稍后重试。',
         AGY_INVALID_PROXY: 'Vertex AI 的代理配置无效，请检查代理地址。',
       }))
-      return { status: 'error', message: (code === undefined ? undefined : messages.get(code)) ?? '无法拉取 Vertex AI 模型，请检查连接或手动添加模型。' }
+      return { status: 'error', message: vertexCredentialErrorMessage(error) ?? (code === undefined ? undefined : messages.get(code)) ?? '无法拉取 Vertex AI 模型，请检查连接或手动添加模型。' }
     }
   }
 }

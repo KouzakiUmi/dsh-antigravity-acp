@@ -133,7 +133,7 @@ describe('Vertex credentials file', () => {
     } finally { cleanup() }
   })
 
-  it('falls back to gcloud when the credentials file is unusable', async () => {
+  it('rejects a broken explicit environment file instead of changing identity', async () => {
     const { dir, cleanup } = workspace()
     try {
       const file = join(dir, 'broken.json')
@@ -142,9 +142,72 @@ describe('Vertex credentials file', () => {
       service.resolveExecutable.mockResolvedValue('/usr/local/bin/gcloud')
       const fetch = vi.fn<typeof globalThis.fetch>()
       const host = { platform: 'linux', home: '/home/fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: file } }
-      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).resolves.toBe('fixture-access-token')
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).rejects.toMatchObject({ code: 'AUTH', message: expect.stringContaining('GOOGLE_APPLICATION_CREDENTIALS') })
       expect(fetch).not.toHaveBeenCalled()
-      expect(service.spawn).toHaveBeenCalledOnce()
+      expect(service.spawn).not.toHaveBeenCalled()
     } finally { cleanup() }
   })
+
+  it('does not use a user ADC in the explicit service-account field', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const file = join(dir, 'user.json')
+      writeFileSync(file, '{"type":"authorized_user","client_id":"id","client_secret":"secret","refresh_token":"refresh"}')
+      const service = mockProcess()
+      const fetch = vi.fn<typeof globalThis.fetch>()
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, {
+        platform: process.platform, home: dir, env: {}, serviceAccountKey: file,
+      }, { fetch })).rejects.toMatchObject({ code: 'AUTH', message: expect.stringContaining('服务账号密钥不可用') })
+      expect(fetch).not.toHaveBeenCalled()
+      expect(service.spawn).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
+  it('passes the same explicit federated ADC path to the CLI', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const file = join(dir, 'external.json')
+      writeFileSync(file, '{"type":"external_account"}')
+      const service = mockProcess()
+      service.resolveExecutable.mockResolvedValue('/usr/local/bin/gcloud')
+      const host = { platform: 'linux', home: '/home/fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: file } }
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host)).resolves.toBe('fixture-access-token')
+      expect(service.spawn).toHaveBeenCalledWith(expect.objectContaining({ env: expect.objectContaining({ GOOGLE_APPLICATION_CREDENTIALS: file }) }))
+    } finally { cleanup() }
+  })
+
+  it.skipIf(process.platform !== 'win32').each(['setting', 'env', 'forward-slash'])('reads a Windows key via %s (Unicode, spaces, UTF-8 BOM)', async (source) => {
+    const { dir, cleanup } = workspace()
+    try {
+      const { privateKey } = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+      })
+      const file = join(dir, 'Vertex 服务账号 key.json')
+      writeFileSync(file, '\uFEFF' + JSON.stringify({
+        type: 'service_account', client_email: 'fixture@fixture.iam.gserviceaccount.com', private_key: privateKey,
+      }))
+      const service = mockProcess()
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ access_token: 'fixture-sa-token' }))
+      const host = { platform: 'win32', home: dir, env: { AppData: dir, ...(source === 'env' ? { Google_Application_Credentials: "'%appdata%\\Vertex 服务账号 key.json'" } : {}) },
+        serviceAccountKey: source === 'setting' ? '"%APPDATA%\\Vertex 服务账号 key.json"' : source === 'forward-slash' ? file.replaceAll('\\', '/') : undefined }
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).resolves.toBe('fixture-sa-token')
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(String(fetch.mock.calls[0]?.[1]?.body)).toContain('jwt-bearer')
+      expect(service.spawn).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
+  it.each(['C:relative.json', '%MISSING%\\key.json', '\\\\server\\share\\key.json'])('reports an invalid Windows credential path without echoing it', async (path) => {
+    const service = mockProcess()
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const host = { platform: 'win32', home: 'C:\\Fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: path } }
+    await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).rejects.toMatchObject({
+      code: 'AUTH', message: expect.not.stringContaining(path),
+    })
+    expect(service.spawn).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
 })
