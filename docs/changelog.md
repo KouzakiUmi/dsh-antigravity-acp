@@ -5,7 +5,7 @@
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
 
-## 未发布
+## 0.1.4 · 2026-11-30
 
 - DSH 组件列表显示 Google One、AI Studio、Vertex AI 和 Google Colab 的可读标题；内部组件 ID 更新为 google-one 系列，新增安全迁移旧 ID 的支持。npm 包路径、aistudio / vertex-ai provider 和会话模型 ID 不变。
 
