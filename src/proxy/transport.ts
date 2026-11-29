@@ -18,7 +18,6 @@ import { PassThrough, Readable, Transform } from 'node:stream'
 import type { Duplex } from 'node:stream'
 import * as tls from 'node:tls'
 import { createGunzip } from 'node:zlib'
-import { serializeProxyRequest } from './wire-identity.js'
 import type { ResolvedProxy } from '../runtime/proxy-env.js'
 import { matchesBypass } from '../runtime/proxied-fetch.js'
 
@@ -81,46 +80,6 @@ export interface ProxyTransportOptions {
 
 export interface ProxyTransport {
   request(input: ProxyTransportRequest): Promise<Response>
-}
-
-export function createProxyTransport(options: ProxyTransportOptions = {}): ProxyTransport {
-  const headerTimeout = boundedTimeout(options.responseHeaderTimeoutMs, PROXY_RESPONSE_HEADER_TIMEOUT_MS)
-  const maxRequestBytes = boundedBytes(options.maxRequestBytes, PROXY_REQUEST_BYTES, PROXY_REQUEST_BYTES)
-  return {
-    request: async (input) => {
-      if (input.signal?.aborted) throw cancelled(false)
-      const bytes = Buffer.from(typeof input.body === 'string' ? input.body : Buffer.from(input.body))
-      if (bytes.byteLength > maxRequestBytes) throw new ProxyTransportError('request-too-large', '代理模式请求超出字节上限', { accepted: false })
-      const wire = serializeProxyRequest(input.url, {
-        ...(input.accessToken === undefined ? {} : { authorization: `Bearer ${input.accessToken}` }),
-        body: bytes,
-        ...(input.contentType === undefined ? {} : { contentType: input.contentType }),
-      })
-      const url = new URL(input.url)
-      const timeout = boundedTimeout(input.responseHeaderTimeoutMs, headerTimeout)
-      const socket = await connectTls(url, options.resolveProxy, timeout, input.signal)
-      let accepted = false
-      const abort = (): void => { socket.on('error', () => {}); socket.destroy() }
-      try {
-        if (isAborted(input.signal)) throw cancelled(false)
-        input.signal?.addEventListener('abort', abort, { once: true })
-        socket.write(wire)
-        accepted = true
-        const { head, leftover } = await waitForHead(socket, timeout, accepted, input.signal)
-        const parsed = parseResponseHead(head)
-        const wireLimit = parsed.status >= 200 && parsed.status < 300 && url.pathname === '/v1internal:streamGenerateContent'
-          ? PROXY_STREAM_RESPONSE_BYTES : PROXY_RESPONSE_BYTES
-        const body = buildResponseBody(socket, leftover, parsed, input.signal, wireLimit)
-        return new Response(body, { status: parsed.status, statusText: parsed.statusText, headers: parsed.headers })
-      } catch (error) {
-        socket.destroy()
-        if (error instanceof ProxyTransportError) throw error
-        throw new ProxyTransportError('offline', '代理模式无法连通上游端点', { accepted, cause: error })
-      } finally {
-        input.signal?.removeEventListener('abort', abort)
-      }
-    },
-  }
 }
 
 /** 把上游状态码折成传输错误；2xx 返回 undefined。 */

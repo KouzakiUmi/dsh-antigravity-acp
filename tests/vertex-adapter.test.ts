@@ -45,6 +45,8 @@ describe('Vertex AI standard Gemini stream', () => {
     const modelPath = `/publishers/google/models/${wire}:streamGenerateContent?alt=sse`
     expect(fetch.mock.calls[0]?.[0]).toBe(`https://aiplatform.googleapis.com${path}global${modelPath}`)
     expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', redirect: 'error', headers: { authorization: 'Bearer fixture-token' } })
+    // 用户 ADC 缺 quota project 时 aiplatform 返回 403；生成请求必须带这个头。
+    expect((fetch.mock.calls[0]?.[1] as { headers: Record<string, string> }).headers['x-goog-user-project']).toBe(state.project)
     state.location = 'us-central1'
     await collect(adapter.stream(prompt))
     expect(fetch.mock.calls[1]?.[0]).toBe(`https://us-central1-aiplatform.googleapis.com${path}us-central1${modelPath}`)

@@ -18,6 +18,8 @@ interface AdcEnvironment {
   platform: string
   home: string
   env: NodeJS.ProcessEnv
+  /** 显式配置的服务账号密钥文件路径，优先于 ADC 查找链。 */
+  serviceAccountKey?: string
 }
 
 interface AdcFetch {
@@ -45,6 +47,9 @@ export async function readVertexAccessToken(
     if (credentialsFile !== undefined) {
       const token = await tokenFromFile(credentialsFile, runSignal, deps)
       if (token !== undefined) return token
+      // 显式配置的 SA 密钥不可用时直接报错，不静默退回 ADC 或 gcloud：
+      // 用户指定了身份来源，换回别的身份会拿到难以排查的权限错误。
+      if (host.serviceAccountKey !== undefined) throw new UnusableKeyError()
     }
     const command = await adcCommand(subprocess, host, runSignal)
     const explicit = host.env.GOOGLE_APPLICATION_CREDENTIALS
@@ -65,15 +70,23 @@ export async function readVertexAccessToken(
     const token = stdout?.lossy === false ? stdout.text.trim() : ''
     if (!/^[A-Za-z0-9._~+/-]+={0,2}$/u.test(token)) throw new Error('ADC unavailable')
     return token
-  } catch {
+  } catch (error) {
     if (signal.aborted) throw llmError('Vertex AI 请求已取消', 'CANCELLED')
     if (deadline.aborted) throw llmError('Vertex AI ADC 获取访问令牌超时', 'TIMEOUT')
+    if (error instanceof UnusableKeyError) {
+      throw llmError('Vertex AI 服务账号密钥不可用；请检查路径是否正确、文件是否为完整的 service_account JSON（含 private_key）', 'AUTH')
+    }
     throw llmError('Vertex AI 无法获取 ADC 访问令牌；请检查宿主 PATH 上的 Google Cloud CLI 和应用默认凭据', 'AUTH')
   }
 }
 
+/** 配置了服务账号密钥但它不可解析或换发失败；不退回其他身份来源。 */
+class UnusableKeyError extends Error {}
+
 /** The credentials file Google's libraries read, or undefined when there is none. */
 function credentialFile(host: AdcEnvironment): string | undefined {
+  const configured = host.serviceAccountKey?.trim()
+  if (configured) return configured
   const explicit = host.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()
   if (explicit) return explicit
   const base = host.env.CLOUDSDK_CONFIG?.trim()

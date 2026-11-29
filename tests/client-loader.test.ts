@@ -232,7 +232,7 @@ function modelStore(provider: string | null) {
 }
 
 describe('browser client module', () => {
-  it('设置页点击即可预热或登录，可手动拉取模型目录', async () => {
+  it('设置页可手动拉取模型目录，AI Studio 与 Vertex AI 常驻可编辑', async () => {
     const control = vi.fn(async (method: string, request?: { action?: string; force?: boolean }) => method === 'account'
       ? { state: request?.action === 'login' ? 'connecting' : 'idle', message: 'test' }
       : { status: 'ok', models: [{ id: 'gemini-example', name: 'Gemini Example' }] })
@@ -240,41 +240,38 @@ describe('browser client module', () => {
     const card = loadRegistrations().get('antigravity-acp')!.component
     const tree = card({ remote: {}, control, readQuota })
     const text = texts(tree).join(' ')
-    expect(text).toContain('ACP 账户与连接')
+    expect(text).toContain('ACP 模式')
     expect(elements(tree).some(item => item.props['aria-label'] === '模型列表')).toBe(true)
     expect(text).not.toContain('首次')
-    expect(control.mock.calls.some(([, request]) => request?.action === 'login')).toBe(false)
     const click = (label: string) => {
       const target = elements(tree).find((item) => item.type === 'button' && (texts(item).join('') === label || item.props['aria-label'] === label))
       expect(target, label).toBeDefined()
       ;(target!.props.onClick as () => void)()
     }
-    click('立即预热')
-    click('连接 / 登录 ACP')
     click('刷新模型目录')
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(control).toHaveBeenCalledWith('account', { action: 'login' })
-    expect(control).toHaveBeenCalledWith('account', { action: 'warmup' })
     expect(control).toHaveBeenCalledWith('models', { force: true })
-    expect(readQuota).toHaveBeenCalledExactlyOnceWith(false, 'antigravity-acp', undefined)
+    // 额度药丸只在会话模型属于本 provider 时取数；设置页本身不再有额度面板。
+    expect(readQuota).not.toHaveBeenCalled()
     expect(texts(tree).join(' ')).not.toContain('AI Credits 余额')
   })
 
-  it('设置页按任务分区，额度可手动拉取且不重复默认模型设置', () => {
+  it('设置页按任务分区，只保留 AI Studio / Vertex AI 与通用出网设置', () => {
     const tree = loadCard()({ remote: {} })
     const text = texts(tree).join(' ')
-    for (const label of ['连接', '模型', '额度', '高级', '会话偏好', '网络与 CLI', '连接诊断']) expect(text).toContain(label)
-    expect(text).toContain('拉取额度')
-    expect(text).toContain('暂无额度快照')
+    for (const label of ['连接', '模型', 'AI Studio', 'Vertex AI', '高级', '网络与 CLI']) expect(text).toContain(label)
+    expect(text).toContain('出网代理')
+    // 额度页与 ACP / 代理专属分区随两条生成链路一并移除。
+    for (const label of ['额度页签', '会话偏好', '运行模式', '代理账户', 'ACP 账户与连接', '套餐额度', '编排（Orchestrator）', '附属功能']) expect(text).not.toContain(label)
+    expect(elements(tree).filter((item) => item.props.role === 'tab').map((item) => texts(item).join(''))).toEqual(['连接', '模型', 'AI Studio', 'Vertex AI', '高级'])
     // 默认模型由 DSH 自己的模型选择器负责，设置页不再重复维护。
     expect(text).not.toContain('默认模型')
-    expect(text).not.toContain('套餐额度管理')
     expect(elements(tree).filter((item) => item.props['aria-label'] === 'AI Credits 余额')).toHaveLength(0)
     // 普通配置（并发/二进制/超时）不是即时字段，宿主拒绝在本卡片写入，改为指引块。
     expect(text).toContain('普通配置（并发 / 二进制 / 超时）')
     expect(text).toContain('maxConcurrentSessions')
-    // 带 aria-label 的 details 是高级页三个折叠组；模型行 details 无 aria-label，不计入。
-    expect(elements(tree).filter((item) => item.type === 'details' && item.props['aria-label'])).toHaveLength(3)
+    // 普通配置指引是 role=group 的 div（不再是 details 折叠块）；模型行 details 无 aria-label。
+    expect(elements(tree).filter((item) => item.props['aria-label'] === '普通配置说明')).toHaveLength(1)
   })
 
   it('目录冷启动超过 60 秒时客户端继续等待 Host，而不是提前报超时', async () => {
@@ -349,7 +346,7 @@ describe('browser client module', () => {
     expect(plugin.apply).toBeTypeOf('function')
   })
 
-  it('设置卡片只经 settings.describe/listProviders 取数，绝不调用宿主不存在的 llm.listModels', async () => {
+  it('设置页只经 settings.describe/listProviders 取数，绝不调用宿主不存在的 llm.listModels', async () => {
     const Card = loadCard()
     const calls = { describe: 0, listProviders: 0, listModels: 0, on: [] as string[] }
     const remote = {
@@ -441,36 +438,51 @@ describe('browser client module', () => {
     expect(texts(tree).join('\n')).toContain('ACP 模式')
   })
 
-  it('设置卡片包含编排（Orchestrator）分组：7 个可编辑控件，Executor 可在 Hydrogen / Sonnet 间选择', () => {
-    const tree = loadCard()({ remote: {} })
-    const text = texts(tree).join(' ')
-    expect(text).toContain('编排（Orchestrator）')
-    expect(text).toContain('Gemini 4 Hydrogen')
-    expect(text).toContain('Claude Sonnet 5.5')
-    for (const name of [
-      'orchestratorEnabled',
-      'orchestratorPlannerModel',
-      'orchestratorPlannerEffort',
-      'orchestratorExecutorModel',
-      'orchestratorExecutorEffort',
-      'orchestratorMaxPlans',
-      'orchestratorShowPlan',
-    ]) {
-      expect(elements(tree).filter((item) => item.props.name === name), name).toHaveLength(1)
+  it('设置页只经 settings.describe/listProviders 取数，绝不调用宿主不存在的 llm.listModels', async () => {
+    const Card = loadCard()
+    const calls = { describe: 0, listProviders: 0, listModels: 0, on: [] as string[] }
+    const remote = {
+      settings: {
+        describe: async () => {
+          calls.describe += 1
+          return {
+            ok: true,
+            value: {
+              writable: true,
+              namespaces: [
+                { ns: 'llm-antigravity-acp', revision: 7, value: { proxyUrl: '', modelOverrides: { 'gemini-3-pro': { effort: 'high' } } } },
+              ],
+            },
+          }
+        },
+      },
+      llm: {
+        listProviders: async () => {
+          calls.listProviders += 1
+          return { ok: true, value: [{ id: 'antigravity-acp', name: 'Antigravity (ACP)' }] }
+        },
+        // 真实宿主没有这个方法；一旦卡片回退到它，这里会被调用并让断言失败。
+        listModels: async () => {
+          calls.listModels += 1
+          return []
+        },
+      },
+      $on: (name: string) => {
+        calls.on.push(name)
+        return () => {}
+      },
     }
-    const planner = elements(tree).find((item) => item.props.name === 'orchestratorPlannerModel')!
-    expect(planner.type).toBe('select')
-    expect(elements(planner).filter((item) => item.type === 'option').map((item) => item.props.value)).toEqual([
-      'gemini-4-neon',
-      'gemini-4-argon',
-      'claude-opus-5-5',
-    ])
-    const executor = elements(tree).find((item) => item.props.name === 'orchestratorExecutorModel')!
-    expect(executor.type).toBe('select')
-    expect(elements(executor).filter((item) => item.type === 'option').map((item) => item.props.value)).toEqual([
-      'gemini-4-hydrogen',
-      'claude-sonnet-5-5',
-    ])
+
+    Card({ remote })
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(calls.describe).toBeGreaterThanOrEqual(1)
+    expect(calls.listProviders).toBeGreaterThanOrEqual(1)
+    expect(calls.listModels).toBe(0)
+    // 配置变更后应自动刷新卡片。
+    expect(calls.on).toContain('settings/document-updated')
   })
 })
 
@@ -835,7 +847,6 @@ describe('额度药丸：remote 客户端挂载', () => {
       'dsh-bundle-antigravity-host#agyQuota/refresh',
       'dsh-bundle-antigravity-host#agyQuota/account',
       'dsh-bundle-antigravity-host#agyQuota/models',
-      'dsh-bundle-antigravity-host#agyProxyAccount/account',
       'dsh-bundle-antigravity-host#agyAistudio/models',
       'dsh-bundle-antigravity-host#agyAistudio/setKey',
       'dsh-bundle-antigravity-host#agyAistudio/keyStatus',
@@ -895,39 +906,6 @@ describe('退役模型表：client 内置表与 host 单一规则源一致', () 
     expect(text).not.toContain('已下线')
     const argonSwitch = elements(tree).find((item) => item.props.name === 'model-enabled-gemini-4-argon')
     expect(argonSwitch?.props.checked).toBe(false)
-  })
-})
-
-describe('附属功能表：client 内置表与 host FEATURE_SPECS 一致', () => {
-  it('client bundle 内的功能 id 与默认开关和 host FEATURE_SPECS 完全相同', async () => {
-    const { FEATURE_SPECS: hostSpecs } = await import('../src/features/specs.js')
-    const source = buildClientSource()
-    // FEATURES 字面量含 msg() 调用，不能用 new Function 直接求值；正则依赖 client.js
-    // 中字面量的 4 空格缩进，改表结构时同步本断言。
-    const match = source.match(/const FEATURES = (\[[\s\S]*?\n    \])/)
-    expect(match, 'client.js 缺少常量 FEATURES').not.toBeNull()
-    const block = match![1] ?? ''
-    const pairs: Array<{ id: string; defaultEnabled: boolean }> = []
-    const itemRe = /id: '([^']+)'[^]*?defaultEnabled: (true|false)/g
-    let item: RegExpExecArray | null
-    while ((item = itemRe.exec(block)) !== null) pairs.push({ id: item[1]!, defaultEnabled: item[2] === 'true' })
-    expect(pairs.map(({ id }) => id)).toEqual(hostSpecs.map((spec) => spec.id))
-    expect(pairs.map(({ id, defaultEnabled }) => ({ id, defaultEnabled })))
-      .toEqual(hostSpecs.map((spec) => ({ id: spec.id, defaultEnabled: spec.defaultEnabled })))
-  })
-})
-
-describe('编排合成条目常量：client 内置值与 host 单一规则源一致', () => {
-  it('client 内置的 ORCHESTRATOR_MODEL_ID / NAME 与 src/orchestrator/types.ts 完全相同', async () => {
-    const host = await import('../src/orchestrator/types.js')
-    const source = buildClientSource()
-    const literal = (name: string): string => {
-      const match = source.match(new RegExp(`const ${name} = ('(?:[^'\\\\]|\\\\.)*')`))
-      expect(match, `client.js 缺少常量 ${name}`).not.toBeNull()
-      return (new Function(`return ${match![1]}`)()) as string
-    }
-    expect(literal('ORCHESTRATOR_MODEL_ID')).toBe(host.ORCHESTRATOR_MODEL_ID)
-    expect(literal('ORCHESTRATOR_MODEL_NAME')).toBe(host.ORCHESTRATOR_MODEL_NAME)
   })
 })
 

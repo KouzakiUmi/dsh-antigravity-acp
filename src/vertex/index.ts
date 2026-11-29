@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-subprocess'
+import { homedir } from 'node:os'
 import { createLiveProxiedFetch } from '../runtime/proxied-fetch.js'
 import { resolveHttpsProxy } from '../runtime/proxy-env.js'
 import { readVertexAccessToken } from './adc.js'
@@ -22,7 +23,16 @@ function mount(ctx: Context): void {
     return resolveHttpsProxy({ url: proxyUrl, bypass: proxyBypass })
   }
   const fetch = createLiveProxiedFetch(readProxy)
-  const adapter = new VertexAdapter({ settings, fetch, token: signal => readVertexAccessToken(subprocess, signal, readProxy(), undefined, { fetch }) })
+  const adapter = new VertexAdapter({
+    settings,
+    fetch,
+    token: (signal) => readVertexAccessToken(subprocess, signal, readProxy(), {
+      platform: process.platform,
+      home: homedir(),
+      env: process.env,
+      serviceAccountKey: settings.serviceAccountKey?.(),
+    }, { fetch }),
+  })
   ctx.provide('antigravityVertexCatalog', { models: () => adapter.discoverModels() })
   let unregister: (() => void) | undefined
   const refresh = () => {

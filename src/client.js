@@ -26,32 +26,20 @@ window.__ModuleLoader__.load({
     /* @include client-i18n/en-host.js */
     /* @include client-i18n/core.js */
     const PROVIDER = 'antigravity-acp'
-    const PROXY_PROVIDER = 'antigravity-proxy'
     const VERTEX_MODEL_PREFIX = 'vertex-ai-'
     const VERTEX_MODEL_PATTERN = /^gemini-[a-z0-9](?:[a-z0-9.-]{0,119}[a-z0-9])?$/u
     /** Settings namespace projected from Config's volatile fields in src/settings.ts. */
     const ENTRY_ID = 'llm-antigravity-acp'
     /** Live fields owned by this card; ordinary fields stay in the host config editor. */
     const FIELDS = [
-      { key: 'acpEnabled', group: 'mode', checkbox: true, label: msg('使用官方 ACP 链路'),
-        hint: msg('默认关闭。Google 现行政策把官方 CLI 与代理链路列为受限调用方式，账号可能被限制；API 路由（AI Studio / Vertex AI）不受影响。'),
-        confirmOnEnable: msg('Google 现行政策把官方 CLI 与代理链路列为受限调用方式，开启后账号可能被限制。建议改用 AI Studio 或 Vertex AI 的 API 路由。仍要开启吗？') },
-      { key: 'proxyMode', group: 'mode', checkbox: true, label: msg('使用代理模式'), hint: msg('直连上游；需启用代理路由并连接代理账户。与 ACP 同属受限调用方式，账号可能被限制。') },
-      { key: 'aistudioEnabled', group: 'aistudio', checkbox: true, label: msg('使用 AI Studio'), hint: msg('独立 Gemini API 路由，与 ACP / 代理并存；需配置 API key 凭据引用。') },
+      { key: 'aistudioEnabled', group: 'aistudio', checkbox: true, label: msg('使用 AI Studio'), hint: msg('独立 Gemini API 路由；需配置 API key 凭据引用。') },
       { key: 'aistudioCredentialRef', group: 'aistudio', label: msg('AI Studio 凭据引用名'), placeholder: 'AISTUDIO_API_KEY', hint: msg('环境变量名；真实值经宿主凭据接缝解析，不存入设置。') },
       { key: 'vertexEnabled', group: 'vertex', checkbox: true, label: msg('使用 Vertex AI'), hint: msg('独立模型路由，使用宿主已有的 Google 应用默认凭据（ADC）。') },
       { key: 'vertexProject', group: 'vertex', label: msg('Google Cloud 项目'), placeholder: 'example-project' },
       { key: 'vertexLocation', group: 'vertex', label: msg('Vertex AI 区域'), placeholder: 'global' },
       { key: 'vertexModels', group: 'vertex', lines: true, label: msg('Gemini 发布商模型 ID'), placeholder: 'gemini-4-hydrogen', hint: msg('每行一个模型 ID。模型须在所选项目与区域可用。') },
-      { key: 'cliQuotaEnabled', group: 'quota', checkbox: true, label: msg('使用 agy CLI 补充额度'), hint: msg('默认不启动 agy；开启后才读取 AI Credits。') },
-      { key: 'autoWarmup', group: 'general', checkbox: true, defaultChecked: true, acpOnly: true, label: msg('启动时自动预热'), hint: msg('不发送消息；下次启用插件时生效。') },
-      { key: 'reuseSessions', group: 'general', checkbox: true, defaultChecked: true, acpOnly: true, label: msg('复用 ACP 会话'), hint: msg('只发送新增消息；上下文不一致时自动重建。') },
+      { key: 'vertexServiceAccountKey', group: 'vertex', label: msg('服务账号密钥文件路径'), placeholder: '/root/vertex-sa-key.json', hint: msg('留空走 ADC 查找链（GOOGLE_APPLICATION_CREDENTIALS → gcloud 默认 ADC → gcloud CLI）。填路径则只使用该密钥，不退回 ADC。') },
       { key: 'proxyUrl', group: 'network', label: msg('出网代理'), placeholder: 'http://127.0.0.1:7890', hint: msg('留空继承宿主代理环境。') },
-      { key: 'agyCliPath', group: 'network', label: msg('官方 CLI 路径'), placeholder: msg('留空自动查找 agy'), hint: msg('仅用于模型目录和可选的 CLI 额度查询。') },
-      { key: 'resumeSessions', group: 'advanced', checkbox: true, acpOnly: true, label: msg('重启后恢复 ACP 会话'), hint: msg('需开启会话复用；恢复失败时自动重建。') },
-      { key: 'keepProcessAfterCancel', group: 'advanced', checkbox: true, acpOnly: true, label: msg('取消后保留进程'), hint: msg('仅在官方进程确认停止后保留。') },
-      { key: 'cancelGraceMs', group: 'advanced', numeric: true, defaultValue: 30000, min: 0, max: 60000, acpOnly: true, label: msg('取消确认宽限（毫秒）'), hint: msg('0 表示立即回收。') },
-      { key: 'idleRecycleMs', group: 'advanced', numeric: true, defaultValue: 300000, min: 0, max: 3600000, acpOnly: true, label: msg('进程空闲回收（毫秒）'), hint: msg('默认 5 分钟；0 表示禁用。') },
     ]
 
     /**
@@ -224,162 +212,40 @@ window.__ModuleLoader__.load({
       return row && typeof row === 'object' ? row : {}
     }
 
-    /** 编排设置：整份对象作为一个字段参与脏值与冲突判断（与 modelOverrides 同模式）。 */
-    const ORCHESTRATOR_KEY = 'orchestrator'
-    const ORCHESTRATOR_LABEL = msg('编排（Orchestrator）')
-    const ORCHESTRATOR_EXECUTOR_MODEL = 'gemini-4-hydrogen'
-    const ORCHESTRATOR_PLANNER_OPTIONS = [
-      { value: 'gemini-4-neon', label: 'Gemini 4 Neon' },
-      { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
-      { value: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
-    ]
-    const ORCHESTRATOR_PLANNER_IDS = new Set(ORCHESTRATOR_PLANNER_OPTIONS.map((entry) => entry.value))
-    const ORCHESTRATOR_EXECUTOR_OPTIONS = [
-      { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
-      { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
-    ]
-    const ORCHESTRATOR_EXECUTOR_IDS = new Set(ORCHESTRATOR_EXECUTOR_OPTIONS.map((entry) => entry.value))
-    /**
-     * 插件合成的编排条目，须与 src/orchestrator/types.ts 的同名常量一致
-     * （一致性由 tests/client-loader.test.ts 锁定）。client 不能 import TS，内置同值。
-     */
-    const ORCHESTRATOR_MODEL_ID = 'antigravity-orchestrator'
-    const ORCHESTRATOR_MODEL_NAME = 'Orchestrator（插件编排）'
     /**
      * 已知家族的内置显示名：只给「已配置但不在当前目录」的补行兜底，
-     * 目录条目始终用目录自带的名字。表由退役表与编排预设选项派生，不另抄一份。
+     * 目录条目始终用目录自带的名字。表由退役表派生，不另抄一份。
      */
-    const KNOWN_FAMILY_NAMES = new Map([
-      ...MODEL_RETIREMENTS.map((entry) => [entry.familyId, entry.name]),
-      ...ORCHESTRATOR_PLANNER_OPTIONS.map((entry) => [entry.value, entry.label]),
-      ...ORCHESTRATOR_EXECUTOR_OPTIONS.map((entry) => [entry.value, entry.label]),
-    ])
+    const KNOWN_FAMILY_NAMES = new Map(MODEL_RETIREMENTS.map((entry) => [entry.familyId, entry.name]))
     function fallbackModelName(id) {
-      return KNOWN_FAMILY_NAMES.get(retirementFamilyKey(id)) ?? (id === ORCHESTRATOR_MODEL_ID ? t(ORCHESTRATOR_MODEL_NAME) : id)
+      return KNOWN_FAMILY_NAMES.get(retirementFamilyKey(id)) ?? id
     }
     /**
-     * 已配置但不在当前目录的 ID 是否属于当前链路：代理目录键一律带 antigravity- 前缀
-     * （auth-core 定义与 live Gemini 家族），ACP 目录键是裸 ID；编排合成条目两条链路同名，
-     * 不按前缀判断。另一链路的键留在配置里，切回时照常出现。AI Studio 是独立第三路由
-     * （aistudio- 前缀），不进 ACP / 代理二元编辑器，其键留在配置里由该路由自行消费。
+     * 已配置但不在当前目录的 ID 是否进本卡片的模型编辑器：AI Studio（aistudio- 前缀）
+     * 与 Vertex AI（vertex-ai- 前缀）各有专属模型表，其键留在配置里由该路由自行消费。
      */
-    function belongsToMode(id, proxyMode) {
-      if (id === ORCHESTRATOR_MODEL_ID) return true
-      if (id.startsWith('aistudio-') || id.startsWith(VERTEX_MODEL_PREFIX)) return false
-      return id.startsWith('antigravity-') === proxyMode
-    }
-    const ORCHESTRATOR_EFFORT_OPTIONS = EFFORT_OPTIONS.filter((entry) => Boolean(entry.value))
-    const ORCHESTRATOR_DEFAULTS = {
-      enabled: true,
-      plannerModel: 'claude-opus-5-5',
-      plannerEffort: 'medium',
-      executorModel: ORCHESTRATOR_EXECUTOR_MODEL,
-      executorEffort: 'medium',
-      maxPlansPerTurn: 2,
-      plannerTimeoutMs: 20000,
-      showPlan: false,
-    }
-    const ORCHESTRATOR_FIELDS = {
-      enabled: { key: 'orchestratorEnabled', checkbox: true, label: msg('启用编排'), hint: msg('关闭后不生成编排模型条目，也不执行规划编排。') },
-      plannerModel: { key: 'orchestratorPlannerModel', options: ORCHESTRATOR_PLANNER_OPTIONS, label: msg('规划模型（Planner）'), hint: msg('从预设规划模型中选择（默认 Claude Opus 5.5）；Gemini 4 Argon 将于 11-30 下线。') },
-      plannerEffort: { key: 'orchestratorPlannerEffort', options: ORCHESTRATOR_EFFORT_OPTIONS, label: msg('规划思考档位'), hint: msg('规划阶段使用的思考档位（low / medium / high）。') },
-      executorModel: { key: 'orchestratorExecutorModel', options: ORCHESTRATOR_EXECUTOR_OPTIONS, label: msg('执行模型（Executor）'), hint: msg('从预设执行模型中选择（默认 Gemini 4 Hydrogen）；仅当前账户目录可见时生效。') },
-      executorEffort: { key: 'orchestratorExecutorEffort', options: ORCHESTRATOR_EFFORT_OPTIONS, label: msg('执行思考档位'), hint: msg('执行阶段使用的思考档位（low / medium / high）。') },
-      maxPlansPerTurn: { key: 'orchestratorMaxPlans', numeric: true, min: 1, max: 4, label: msg('每轮最多规划次数'), hint: msg('单次用户回合内的规划次数上限（1–4）。') },
-      showPlan: { key: 'orchestratorShowPlan', checkbox: true, label: msg('在对话中显示计划'), hint: msg('开启后在对话中以文本块展示规划结果。') },
-    }
-    function isValidOrchestratorMaxPlans(value) {
-      return Number.isSafeInteger(value) && value >= 1 && value <= 4
-    }
-    /** 规范化编排配置：固定键序、省略默认值，非法值回落默认。 */
-    function canonicalOrchestrator(value) {
-      const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-      const result = {}
-      if (source.enabled === false) result.enabled = false
-      const plannerModel = typeof source.plannerModel === 'string' ? source.plannerModel.trim() : ''
-      if (ORCHESTRATOR_PLANNER_IDS.has(plannerModel) && plannerModel !== ORCHESTRATOR_DEFAULTS.plannerModel) result.plannerModel = plannerModel
-      const executorModel = typeof source.executorModel === 'string' ? source.executorModel.trim() : ''
-      if (ORCHESTRATOR_EXECUTOR_IDS.has(executorModel) && executorModel !== ORCHESTRATOR_DEFAULTS.executorModel) result.executorModel = executorModel
-      if (EFFORT_IDS.has(source.plannerEffort) && source.plannerEffort !== ORCHESTRATOR_DEFAULTS.plannerEffort) result.plannerEffort = source.plannerEffort
-      if (EFFORT_IDS.has(source.executorEffort) && source.executorEffort !== ORCHESTRATOR_DEFAULTS.executorEffort) result.executorEffort = source.executorEffort
-      if (isValidOrchestratorMaxPlans(source.maxPlansPerTurn) && source.maxPlansPerTurn !== ORCHESTRATOR_DEFAULTS.maxPlansPerTurn) result.maxPlansPerTurn = source.maxPlansPerTurn
-      if (Number.isSafeInteger(source.plannerTimeoutMs) && source.plannerTimeoutMs >= 5000 && source.plannerTimeoutMs <= 300000) {
-        result.plannerTimeoutMs = source.plannerTimeoutMs
-      }
-      if (source.showPlan === true) result.showPlan = true
-      return result
-    }
-    function sameOrchestrator(a, b) {
-      return JSON.stringify(canonicalOrchestrator(a)) === JSON.stringify(canonicalOrchestrator(b))
-    }
-    function orchestratorDraftFrom(value) {
-      const canonical = canonicalOrchestrator(value)
-      return {
-        enabled: canonical.enabled ?? ORCHESTRATOR_DEFAULTS.enabled,
-        plannerModel: canonical.plannerModel ?? ORCHESTRATOR_DEFAULTS.plannerModel,
-        plannerEffort: canonical.plannerEffort ?? ORCHESTRATOR_DEFAULTS.plannerEffort,
-        executorModel: canonical.executorModel ?? ORCHESTRATOR_DEFAULTS.executorModel,
-        executorEffort: canonical.executorEffort ?? ORCHESTRATOR_DEFAULTS.executorEffort,
-        maxPlansPerTurn: canonical.maxPlansPerTurn ?? ORCHESTRATOR_DEFAULTS.maxPlansPerTurn,
-        showPlan: canonical.showPlan ?? ORCHESTRATOR_DEFAULTS.showPlan,
-        ...(canonical.plannerTimeoutMs !== undefined ? { plannerTimeoutMs: canonical.plannerTimeoutMs } : {}),
-      }
-    }
-    function isOrchestratorDraftValid(value) {
-      return Boolean(value && typeof value === 'object' && isValidOrchestratorMaxPlans(value.maxPlansPerTurn))
-    }
-    /**
-     * 附属功能模块（Google One / Google AI Pro 订阅的能力）：client 内置规格元数据，
-     * 须与 src/features/specs.ts 的 FEATURE_SPECS 一致（id 与 defaultEnabled 由
-     * tests/client-loader.test.ts 锁定）。client 不能 import TS，内置同份表。
-     */
-    const FEATURES = [
-      { id: 'image-gen', name: msg('图像生成'), description: msg('注册 agy_image_generate 工具：模型调用后用代理账户的 Gemini 图像模型生成图片，预览图落到对话、原始文件保留生成格式。仅代理模式生效，需登录代理账户。'), defaultEnabled: false, experimental: false },
-    ]
-    const FEATURE_IDS = new Set(FEATURES.map((entry) => entry.id))
-    const FEATURES_KEY = 'features'
-    const FEATURES_LABEL = msg('附属功能')
-    function rawFeatures(value) {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
-      const result = {}
-      for (const [id, on] of Object.entries(value)) {
-        if (FEATURE_IDS.has(id) && typeof on === 'boolean') result[id] = on
-      }
-      return result
-    }
-    /** 规范化：默认关闭，只保留显式开启的键，便于脏值比较与保存。 */
-    function canonicalFeatures(value) {
-      const raw = rawFeatures(value)
-      const result = {}
-      for (const feature of FEATURES) {
-        if (raw[feature.id] === true) result[feature.id] = true
-      }
-      return result
-    }
-    function sameFeatures(a, b) {
-      return JSON.stringify(canonicalFeatures(a)) === JSON.stringify(canonicalFeatures(b))
+    function belongsToCard(id) {
+      return !id.startsWith('aistudio-') && !id.startsWith(VERTEX_MODEL_PREFIX)
     }
     /**
      * 目录条目 + 已配置但当前目录没有的 ID + 退役表内置家族，都要能在此编辑。
-     * proxyMode 必须由调用方按当前链路显式传入：不能用目录里是否出现 antigravity-
-     * 前缀来猜（ACP 模式的编排合成条目同样带该前缀，会导致补行写错 ID 风格）。
      * 官方下线日已过的家族不在此列：观测行、补行与残留配置键一律跳过，配置键由
-     * reload 从草稿移出、随保存删除。不属于当前链路的已配置 ID 也不补行
-     * （见 belongsToMode），配置键原样保留。
+     * reload 从草稿移出、随保存删除。不属于本卡片的已配置 ID（AI Studio / Vertex AI）
+     * 也不补行（见 belongsToCard），配置键原样保留。
      */
-    function modelRows(models, overrides, proxyMode = false) {
-      const rows = models.filter(({ id }) => belongsToMode(id, proxyMode) && !isNonChatModel(id) && !isRetiredModel(id)).map(({ id, name, inputModalities, contextWindow, maxOutputTokens, contextWindowSource }) => {
+    function modelRows(models, overrides) {
+      const rows = models.filter(({ id }) => belongsToCard(id) && !isNonChatModel(id) && !isRetiredModel(id)).map(({ id, name, inputModalities, contextWindow, maxOutputTokens, contextWindowSource }) => {
         const retiring = retirementForModel(id)
         return { id, name, inputModalities, contextWindow, maxOutputTokens, contextWindowSource, inCatalog: true, ...(retiring ? { retiring } : {}) }
       })
       const known = new Set(rows.map((row) => row.id))
       // 按家族去重：同一退役家族只要已有任意档位/前缀的观测行在场，就不再补行，
-      // 避免 gpt-oss（真实键 antigravity-gpt-oss-120b-medium）出现重复死行。
+      // 避免 gpt-oss（真实键带档位后缀）出现重复死行。
       const presentFamilies = new Set(rows.map((row) => retirementFamilyKey(row.id)))
       for (const retiring of MODEL_RETIREMENTS) {
         if (isNonChatModel(retiring.familyId) || isRetired(retiring) || presentFamilies.has(retiring.familyId)) continue
-        // ACP 目录键是裸家族 id；代理目录键带 antigravity- 前缀。
-        const id = proxyMode ? `antigravity-${retiring.familyId}` : retiring.familyId
+        // 补行用裸家族 id。
+        const id = retiring.familyId
         if (!known.has(id)) {
           rows.push({ id, name: retiring.name, inCatalog: false, retiring })
           known.add(id)
@@ -387,15 +253,15 @@ window.__ModuleLoader__.load({
       }
       // 按服务端原始值列键：只有默认值（如 enabled: true）的已配置 ID 也要能在此编辑。
       for (const id of Object.keys(rawOverrides(overrides))) {
-        // 另一链路的键（代理带 antigravity- 前缀 / ACP 裸 ID）不补行，切回该链路时再出现。
-        if (known.has(id) || isNonChatModel(id) || isRetiredModel(id) || !belongsToMode(id, proxyMode)) continue
+        // 专属路由的键（aistudio- / vertex-ai- 前缀）不补行，它们各有自己的模型表。
+        if (known.has(id) || isNonChatModel(id) || isRetiredModel(id) || !belongsToCard(id)) continue
         rows.push({ id, name: fallbackModelName(id), inCatalog: false, retiring: retirementForModel(id) })
       }
       return rows
     }
 
     /**
-     * AI Studio 模型行：独立第三路由（aistudio- 前缀），不进 ACP / 代理二元编辑器，
+     * AI Studio 模型行：独立路由（aistudio- 前缀），不进本卡片的模型编辑器，
      * 无退役家族补行。目录行来自实时发现；已配置但不在目录的 aistudio- 键补行。
      */
     function aistudioModelRows(models, overrides) {
@@ -497,27 +363,6 @@ window.__ModuleLoader__.load({
        return h('p', { role: error ? 'alert' : 'status', style: { margin: 0, padding: '8px 12px', borderRadius: '10px', border: '1px solid ' + tone + '47', fontSize: '12px', lineHeight: 1.5, overflowWrap: 'anywhere', color: error ? 'var(--agy-error-text)' : 'inherit', background: tone + '1a' } },
          t(status.text, status.params && { ...status.params, label: t(status.params.label) }))
     }
-    function RuntimeDetails({ runtime }) {
-      if (!runtime) return null
-      const row = (label, value) => h('div', { key: label, style: { display: 'flex', justifyContent: 'space-between', gap: '16px' } },
-        h('span', { style: { opacity: .65 } }, label), h('span', { style: { textAlign: 'right', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' } }, value))
-      const round = runtime.round
-      const queue = runtime.queue
-      return h('div', { 'aria-label': t('ACP 生命周期与计时'), style: { display: 'grid', gap: '8px', fontSize: '12px', lineHeight: 1.5 } },
-        row(t('当前状态'), phaseName(runtime.phase) + ' · ' + duration(runtime.phaseElapsedMs)),
-        queue ? row(t('会话调度'), t('运行 {active} · 等待工具 {parked} · 排队 {waiting}', queue)) : null,
-        queue ? row(t('并发连接'), queue.workers + ' / ' + queue.capacity) : null,
-        runtime.processRunning ? row(t('进程已运行'), duration(runtime.uptimeMs)) : null,
-        row(t('进程统计'), t('启动 {starts} · 复用 {reuses} · 回收 {recycles}', runtime)),
-        runtime.startup ? row(t('最近启动总耗时'), duration(runtime.startup.elapsedMs)) : null,
-        ...Object.entries(runtime.startup?.timings ?? {}).map(([name, ms]) => row(phaseName(name), duration(ms))),
-        round ? row(t('当前 / 最近回合'), round.model + ' · ' + duration(round.elapsedMs)) : null,
-        ...Object.entries(round?.timings ?? {}).map(([name, ms]) => row(phaseName(name), duration(ms))),
-        round?.firstChunkMs !== undefined ? row(t('发送 prompt → 首块'), duration(round.firstChunkMs)) : null,
-        round?.firstToolMs !== undefined ? row(t('发送 prompt → 首个工具'), duration(round.firstToolMs)) : null,
-        round?.continuations ? row(t('工具续轮'), t('{count} 次 · 最近 {last}', { count: round.continuations, last: duration(round.lastContinuationMs) })) : null,
-        runtime.error ? h('p', { role: 'alert', style: { margin: '4px 0 0', color: '#ef4444', overflowWrap: 'anywhere' } }, t(runtime.error)) : null)
-    }
     function SectionHeading({ eyebrow, title, description, action }) {
       return h('div', { className: 'agy-section-heading', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px', minHeight: '24px' } },
         h('div', { style: { flex: 1, minWidth: 0 } },
@@ -560,40 +405,6 @@ window.__ModuleLoader__.load({
         }, ...(field.options ?? []).map((option) => h('option', { key: option.value, value: option.value, style: { color: 'CanvasText', backgroundColor: 'Canvas' } }, t(option.label)))),
         field.hint ? h('small', { id: inputId + '-hint', className: 'agy-field-hint' }, t(field.hint)) : null)
     }
-    function OrchestratorSection({ value, dirty, disabled, onEdit }) {
-      const current = value && typeof value === 'object' ? value : orchestratorDraftFrom(undefined)
-      const maxPlansInvalid = dirty && !isValidOrchestratorMaxPlans(current.maxPlansPerTurn)
-      const pairGrid = { display: 'grid', gap: '10px', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }
-      return h('section', { 'aria-label': t(ORCHESTRATOR_LABEL) },
-        h(SectionHeading, { title: t(ORCHESTRATOR_LABEL), description: t('先由 Planner 生成计划，再由 Executor 按步骤执行；ACP 模式下 Planner 在工作区运行内置只读命令，不经过 DSH 审批。') }),
-        h('div', { style: PANEL },
-          h('div', { style: { display: 'grid', gap: '10px' } },
-            h(SwitchField, { field: ORCHESTRATOR_FIELDS.enabled, checked: current.enabled, disabled, onChange: (checked) => onEdit({ enabled: checked }) }),
-            h('div', { style: pairGrid },
-              h(SelectField, { field: ORCHESTRATOR_FIELDS.plannerModel, value: current.plannerModel, disabled, onChange: (next) => onEdit({ plannerModel: next }) }),
-              h(SelectField, { field: ORCHESTRATOR_FIELDS.plannerEffort, value: current.plannerEffort, disabled, onChange: (next) => onEdit({ plannerEffort: next }) })),
-            h('div', { style: pairGrid },
-              h(SelectField, { field: ORCHESTRATOR_FIELDS.executorModel, value: current.executorModel, disabled, onChange: (next) => onEdit({ executorModel: next }) }),
-              h(SelectField, { field: ORCHESTRATOR_FIELDS.executorEffort, value: current.executorEffort, disabled, onChange: (next) => onEdit({ executorEffort: next }) })),
-            h(TextField, { field: ORCHESTRATOR_FIELDS.maxPlansPerTurn, value: current.maxPlansPerTurn, disabled, invalid: maxPlansInvalid, onChange: (next) => onEdit({ maxPlansPerTurn: next }) }),
-            h(SwitchField, { field: ORCHESTRATOR_FIELDS.showPlan, checked: current.showPlan, disabled, onChange: (checked) => onEdit({ showPlan: checked }) }))))
-    }
-    function FeatureSection({ value, disabled, onEdit }) {
-      const current = rawFeatures(value)
-      const rows = FEATURES.map((feature) => {
-        const checked = current[feature.id] === true
-        return h('div', { key: feature.id, style: { display: 'grid', gap: '2px', minWidth: 0 } },
-          h(SwitchField, {
-            field: { key: 'feature-' + feature.id, label: feature.name, hint: feature.description },
-            checked, disabled, onChange: (on) => onEdit(feature.id, on),
-          }),
-          feature.experimental ? h('small', { style: { fontSize: '10.5px', lineHeight: 1.4, opacity: .55 } }, t('实验性功能：行为与可用性可能随上游变化。')) : null)
-      })
-      return h('section', { 'aria-label': t(FEATURES_LABEL) },
-        h(SectionHeading, { title: t(FEATURES_LABEL), description: t('Google One / Google AI Pro 附属能力。逐项开启后，在兼容模式下即时生效。') }),
-        h('div', { style: PANEL },
-          h('div', { style: { display: 'grid', gap: '8px' } }, ...rows)))
-    }
     function SettingsFields({ fields, draft, dirtyKeys, conflicts, disabled, editField }) {
       const numericGrid = fields.length > 1 && fields.every((field) => field.numeric)
       return h('div', { style: { display: 'grid', gap: '10px', gridTemplateColumns: numericGrid ? 'repeat(auto-fit, minmax(180px, 1fr))' : undefined } }, ...fields.map((field) => {
@@ -621,15 +432,6 @@ window.__ModuleLoader__.load({
           h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px', opacity: .75, fontSize: '11.5px' } },
             ...labels.map((label) => h('li', { key: label }, t(label))))))
     }
-    function SettingsGroup({ title, fields, fieldProps, open = false }) {
-      return h('details', { className: 'agy-fold', style: { border: '1px solid var(--agy-line)', borderRadius: '10px', background: 'color-mix(in srgb, currentColor 3%, transparent)', padding: '8px 12px' }, 'aria-label': t('{title}设置', { title }), open: open || undefined },
-        h('summary', { style: SUMMARY },
-          h('span', { style: { fontSize: '12.5px', fontWeight: 550 } }, title),
-          h('small', { style: { fontSize: '11px', opacity: .58 } }, t('{count} 项', { count: fields.length }))),
-        h('div', { style: { marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--agy-line)' } },
-          h(SettingsFields, { ...fieldProps, fields })))
-    }
-
     /** 紧凑列表行；完整 ID、输入能力、改名和映射集中在单条详情里。 */
     function RetirementBadge({ retiring }) {
       const monthDay = retiring.retireAt.slice(5)
@@ -962,80 +764,6 @@ window.__ModuleLoader__.load({
           scopeDirty ? t('请先保存 Vertex AI 项目和区域，再拉取模型。') : t(state.text, state.params)) : null)
     }
 
-    /** 代理账户面板：授权 URL 只在显式连接后显示。 */
-    function ProxyAccountPanel({ control, disabled, connectDisabled, onAccountChanged }) {
-      const [snapshot, setSnapshot] = React.useState(undefined)
-      const [authUrl, setAuthUrl] = React.useState(undefined)
-      const [message, setMessage] = React.useState('')
-      const [busy, setBusy] = React.useState(false)
-      const alive = React.useRef(true)
-      const version = React.useRef(0)
-      const polling = React.useRef(false)
-      const actionVersion = React.useRef(0)
-      const status = React.useCallback(async () => {
-        if (!control || polling.current) return
-        polling.current = true
-        const current = ++version.current
-        try {
-          const value = unwrap(await control('account', { action: 'status' }))
-          if (alive.current && current === version.current) setSnapshot(value.snapshot)
-        } catch (error) {
-          if (alive.current && current === version.current) setSnapshot({ phase: 'signed-out', message: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() })
-        } finally { polling.current = false }
-      }, [control])
-      React.useEffect(() => {
-        alive.current = true
-        void status()
-        const timer = setInterval(() => {
-          if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void status()
-        }, 3000)
-        return () => { alive.current = false; ++version.current; clearInterval(timer) }
-      }, [status])
-      React.useEffect(() => {
-        if (!snapshot) return
-        setMessage('')
-        if (snapshot.phase !== 'pending-login') setAuthUrl(undefined)
-        onAccountChanged?.(snapshot)
-      }, [snapshot?.phase, snapshot?.connectionStage, snapshot?.message, snapshot?.revision, onAccountChanged])
-      const act = async (action) => {
-        if (!control || (busy && action === 'login')) return
-        const operation = ++actionVersion.current
-        ++version.current
-        setBusy(true)
-        setMessage(action === 'login' ? msg('正在准备授权…') : '')
-        try {
-          const value = unwrap(await control('account', { action }))
-          if (!alive.current || operation !== actionVersion.current) return
-          setSnapshot(value.snapshot)
-          setMessage(value.message ?? '')
-          if (value.authorizationUrl) setAuthUrl(value.authorizationUrl)
-          else if (action !== 'login') setAuthUrl(undefined)
-        } catch (error) {
-          if (alive.current && operation === actionVersion.current) setMessage(error instanceof Error ? error.message : String(error))
-        } finally { if (alive.current && operation === actionVersion.current) setBusy(false) }
-      }
-      const phase = snapshot?.phase
-      const stage = snapshot?.connectionStage
-      const connecting = busy || stage === 'preparing' || stage === 'finishing' || phase === 'pending-login'
-      const dotColor = phase === 'signed-in' ? '#22c55e' : connecting ? '#eab308' : phase === 'login-failed' ? '#ef4444' : '#94a3b8'
-      const phaseLabel = t(phase === 'signed-in' ? '代理账户已连接' : stage === 'finishing' ? '正在完成登录…' : stage === 'preparing' ? '正在检查登录态…' : phase === 'pending-login' ? '等待浏览器授权…' : phase === 'login-failed' ? '登录失败' : busy ? '正在连接…' : '未连接')
-      return h('div', { style: { display: 'grid', gap: '12px' } },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', borderRadius: '12px', background: dotColor + '1a', border: '1px solid ' + dotColor + '47' } },
-          h('span', { 'aria-hidden': true, style: { width: '30px', height: '30px', borderRadius: '50%', background: dotColor, color: phase === 'pending-login' ? '#1f1300' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700, flex: 'none' } }, phase === 'signed-in' ? '✓' : phase === 'login-failed' ? '×' : '!'),
-          h('div', { style: { minWidth: 0, flex: 1 } },
-            h('div', { style: { fontSize: '14px', fontWeight: 700, lineHeight: 1.25 } }, phaseLabel + (snapshot?.email ? ` (${snapshot.email})` : '') + (snapshot?.source === 'cli-import' ? t(' · 导入自官方 CLI') : '')),
-            h('p', { role: 'status', style: { fontSize: '11.5px', lineHeight: 1.45, opacity: .75, margin: '2px 0 0', overflowWrap: 'anywhere' } }, t(message || snapshot?.message || '')))),
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
-          h('button', { type: 'button', style: phase === 'signed-in' ? ACTION : PRIMARY, disabled: disabled || connectDisabled || connecting || phase === 'signed-in', onClick: () => act('login') }, t(connecting ? '连接中…' : '连接代理账户')),
-          connecting ? h('button', { type: 'button', style: ACTION, disabled, onClick: () => act('cancel') }, t('取消登录')) : null,
-          phase === 'signed-in' ? h('button', { type: 'button', style: ACTION, disabled: disabled || busy, onClick: () => act('logout') }, t('退出登录')) : null),
-        authUrl && stage !== 'finishing' ? h('div', { style: { display: 'grid', gap: '6px', justifyItems: 'start' } },
-          h('a', { href: authUrl, target: '_blank', rel: 'noopener noreferrer', style: { ...PRIMARY, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' } }, t('打开 Google 授权页')),
-          h('small', { style: { fontSize: '11px', opacity: .65, lineHeight: 1.5 } }, t('请在运行 DSH 的设备上完成授权（5 分钟内有效）。'))) : null,
-        phase === 'pending-login' && stage !== 'finishing' && !authUrl && !busy ? h('p', { role: 'status', style: { fontSize: '11.5px', margin: 0, opacity: .7 } }, t('授权页已打开；找不到时请取消后重试。')) : null,
-        h('p', { style: { opacity: .6, fontSize: '11.5px', lineHeight: 1.5, margin: 0 } }, t('生成与套餐额度使用此账户 · 无需 agy CLI · ACP 已停用')))
-    }
-
     function AntigravitySettingsCard(props) {
       React.useSyncExternalStore(subscribeLocale, resolveLocale, resolveLocale)
       const remote = props.remote
@@ -1101,7 +829,6 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = React.useState(false)
       const [dirtyKeys, setDirtyKeys] = React.useState([])
       const [conflicts, setConflicts] = React.useState([])
-      const [savedProxyMode, setSavedProxyMode] = React.useState(false)
       // 设置分页。非活动页只隐藏、不卸载：草稿、保存与控件覆盖测试都依赖字段始终挂载。
       const [settingsPage, setSettingsPage] = React.useState('connection')
       const settingsVersion = React.useRef(0)
@@ -1111,14 +838,6 @@ window.__ModuleLoader__.load({
       const dirty = React.useRef(new Set())
       const draftRef = React.useRef(draft)
       draftRef.current = draft
-      const effectiveProxyMode = account?.generationMode ? account.generationMode.requested === 'proxy' : savedProxyMode
-      const activeModeRef = React.useRef(effectiveProxyMode)
-      React.useEffect(() => {
-        if (activeModeRef.current === effectiveProxyMode) return
-        activeModeRef.current = effectiveProxyMode
-        void pullModels(true, true)
-      }, [effectiveProxyMode, pullModels])
-      React.useEffect(() => { props.readQuota?.observeMode?.(effectiveProxyMode ? PROXY_PROVIDER : PROVIDER) }, [effectiveProxyMode, props.readQuota])
       // ---- AI Studio Tab：独立目录 / 手动 key 写入 / 掩码状态 ----
       const [aistudioCatalog, setAistudioCatalog] = React.useState(undefined)
       const [aistudioModelBusy, setAistudioModelBusy] = React.useState(false)
@@ -1177,25 +896,13 @@ window.__ModuleLoader__.load({
         void pullAistudioKeyStatus()
         if (draft.aistudioEnabled === true || settingsPage === 'aistudio') void pullAistudioModels(false)
       }, [settingsPage, draft.aistudioEnabled, pullAistudioModels, pullAistudioKeyStatus])
-      const proxyUnavailable = savedProxyMode && account?.generationMode?.proxyRouterReady === false
-      const previousProxyAccount = React.useRef(undefined)
-      const onProxyAccountChanged = React.useCallback((snapshot) => {
-        const previous = previousProxyAccount.current
-        previousProxyAccount.current = snapshot
-        const identityChanged = previous?.revision !== snapshot.revision
-        const connected = snapshot.phase === 'signed-in' && previous?.phase !== 'signed-in'
-        const signedOut = snapshot.phase === 'signed-out' && previous?.phase === 'signed-in'
-        props.readQuota?.observeProxyAccount?.(snapshot)
-        if (savedProxyMode && (connected || signedOut || (identityChanged && !snapshot.connectionStage))) void pullModels(true)
-        void accountAction('status')
-      }, [savedProxyMode, pullModels, accountAction, props.readQuota])
       React.useEffect(() => {
         let current = true
         Promise.resolve().then(() => remote?.llm?.listProviders?.()).then(unwrap).then((providers) => {
-          if (current && alive.current && Array.isArray(providers)) setRegistered(providers.some((row) => row?.id === (effectiveProxyMode ? PROXY_PROVIDER : PROVIDER)))
+          if (current && alive.current && Array.isArray(providers)) setRegistered(providers.some((row) => row?.id === PROVIDER))
         }).catch(() => { if (current && alive.current) setRegistered(false) })
         return () => { current = false }
-      }, [effectiveProxyMode, account?.generationMode?.proxyRouterReady, remote])
+      }, [remote])
 
       const editField = React.useCallback((key, value) => {
         if (savingRef.current) return
@@ -1260,43 +967,6 @@ window.__ModuleLoader__.load({
         setDraft(next)
       }, [])
 
-      /** 编排设置：合并成整份 orchestrator 对象再参与脏值、冲突与通用保存路径。 */
-      const editOrchestrator = React.useCallback((patch) => {
-        if (savingRef.current) return
-        const current = draftRef.current[ORCHESTRATOR_KEY] && typeof draftRef.current[ORCHESTRATOR_KEY] === 'object'
-          ? draftRef.current[ORCHESTRATOR_KEY]
-          : orchestratorDraftFrom(undefined)
-        const value = { ...current, ...patch }
-        const next = { ...draftRef.current, [ORCHESTRATOR_KEY]: value }
-        draftRef.current = next
-        if (isOrchestratorDraftValid(value) && sameOrchestrator(value, baseline.current[ORCHESTRATOR_KEY])) {
-          dirty.current.delete(ORCHESTRATOR_KEY)
-        } else {
-          dirty.current.add(ORCHESTRATOR_KEY)
-        }
-        setDirtyKeys([...dirty.current])
-        setConflicts((previous) => previous.filter((field) => field !== ORCHESTRATOR_KEY))
-        setDraft(next)
-      }, [])
-
-      /** 附属功能开关：合并成整份 features 字典再参与脏值与保存（与 modelOverrides 同模式）。 */
-      const editFeature = React.useCallback((id, on) => {
-        if (savingRef.current) return
-        if (!FEATURE_IDS.has(id)) return
-        const current = rawFeatures(draftRef.current[FEATURES_KEY])
-        const nextFeatures = { ...current, [id]: on === true }
-        // 显式关闭 = 删除该键（默认关闭），保持字典只含开启项。
-        if (!nextFeatures[id]) delete nextFeatures[id]
-        const value = canonicalFeatures(nextFeatures)
-        const next = { ...draftRef.current, [FEATURES_KEY]: value }
-        draftRef.current = next
-        if (sameFeatures(value, baseline.current[FEATURES_KEY])) dirty.current.delete(FEATURES_KEY)
-        else dirty.current.add(FEATURES_KEY)
-        setDirtyKeys([...dirty.current])
-        setConflicts((previous) => previous.filter((field) => field !== FEATURES_KEY))
-        setDraft(next)
-      }, [])
-
       const reload = React.useCallback(async (preserveStatus = false) => {
         const version = ++settingsVersion.current
         // 同步段整体兜底：remote.<ns> 是代理属性，缺 inject 时连「读属性」都会抛；
@@ -1316,7 +986,6 @@ window.__ModuleLoader__.load({
           const found = namespaces.find((item) => item?.ns === ENTRY_ID)
           setView(found ?? null)
           const current = found?.value && typeof found.value === 'object' ? found.value : {}
-          setSavedProxyMode(current.proxyMode === true)
           const server = Object.fromEntries(FIELDS.map((field) => [field.key, field.checkbox
             ? (field.defaultChecked ? current[field.key] !== false : current[field.key] === true)
             : field.lines ? (Array.isArray(current[field.key]) ? current[field.key].join('\n') : current[field.key] ?? '')
@@ -1330,8 +999,6 @@ window.__ModuleLoader__.load({
           const cleanup = settings?.writable === true && retiredOverrideKeys(latest).length > 0 && dirty.current.retiredDiscarded !== true
           const withoutRetired = cleanup ? { ...latest } : latest
           if (cleanup) for (const id of retiredOverrideKeys(withoutRetired)) delete withoutRetired[id]
-          server[ORCHESTRATOR_KEY] = orchestratorDraftFrom(current[ORCHESTRATOR_KEY])
-          server[FEATURES_KEY] = canonicalFeatures(current[FEATURES_KEY])
           const changed = []
           const next = { ...server, [OVERRIDES_KEY]: withoutRetired }
           for (const key of dirty.current) {
@@ -1341,22 +1008,14 @@ window.__ModuleLoader__.load({
               : draftRef.current[key]
             const same = key === OVERRIDES_KEY
               ? !overridesChanged(draftValue, withoutRetired, dirty.current.touchedIds)
-              : key === ORCHESTRATOR_KEY
-                ? isOrchestratorDraftValid(draftValue) && sameOrchestrator(draftValue, server[key])
-                : key === FEATURES_KEY
-                  ? sameFeatures(draftValue, server[key])
-                  : draftValue === server[key]
+              : draftValue === server[key]
             if (same) dirty.current.delete(key)
             else {
               next[key] = draftValue
               // 冲突判定看服务端相对旧基线是否变过。
               const beforeSame = key === OVERRIDES_KEY
                 ? sameOverrides(baseline.current[key], withoutRetired)
-                : key === ORCHESTRATOR_KEY
-                  ? sameOrchestrator(baseline.current[key], server[key])
-                  : key === FEATURES_KEY
-                    ? sameFeatures(baseline.current[key], server[key])
-                    : baseline.current[key] === server[key]
+                : baseline.current[key] === server[key]
               if (!beforeSame) changed.push(key)
             }
           }
@@ -1402,24 +1061,16 @@ window.__ModuleLoader__.load({
             : msg('{label}必须是 {min}–{max} 的整数。'), params: { label: invalid.label, min: invalid.min ?? 0, max: invalid.max } })
           return
         }
-        if (dirty.current.has(ORCHESTRATOR_KEY) && !isOrchestratorDraftValid(draftRef.current[ORCHESTRATOR_KEY])) {
-          const maxField = ORCHESTRATOR_FIELDS.maxPlansPerTurn
-          setStatus({ kind: 'error', text: msg('{label}必须是 {min}–{max} 的整数。'), params: { label: maxField.label, min: maxField.min, max: maxField.max } })
-          return
-        }
         savingRef.current = true
         setSaving(true)
         setStatus({ kind: 'busy', text: msg('保存中…') })
         // 只提交用户改动过的字段，空串也是有效改动；未编辑字段遵循最新服务端值。
-        // modelOverrides / orchestrator / features 均为整份对象字段，按同样方式提交。
-        const ops = [...FIELDS.map((field) => field.key), OVERRIDES_KEY, ORCHESTRATOR_KEY, FEATURES_KEY]
+        // modelOverrides 是整份对象字段，按同样方式提交。
+        const ops = [...FIELDS.map((field) => field.key), OVERRIDES_KEY]
           .filter((key) => dirty.current.has(key))
           .map((key) => {
             const field = FIELDS.find((entry) => entry.key === key)
-            const value = key === ORCHESTRATOR_KEY
-              ? canonicalOrchestrator(draftRef.current[key])
-              : key === OVERRIDES_KEY ? mergeOverrides(baseline.current[key], draftRef.current[key], dirty.current.touchedIds, dirty.current.retiredDiscarded !== true)
-              : key === FEATURES_KEY ? canonicalFeatures(draftRef.current[key])
+            const value = key === OVERRIDES_KEY ? mergeOverrides(baseline.current[key], draftRef.current[key], dirty.current.touchedIds, dirty.current.retiredDiscarded !== true)
               : field?.lines ? String(draftRef.current[key] ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : draftRef.current[key]
             return { op: 'set', path: [key], value }
           })
@@ -1429,10 +1080,9 @@ window.__ModuleLoader__.load({
           for (const operation of ops) {
             const key = operation.path[0]
             const field = FIELDS.find((entry) => entry.key === key)
-            const currentValue = key === ORCHESTRATOR_KEY
-              ? canonicalOrchestrator(draftRef.current[key])
+            const currentValue = key === OVERRIDES_KEY
               // modelOverrides 的写回值含基线保留的键，以同一函数重算后再比。
-              : key === OVERRIDES_KEY ? mergeOverrides(baseline.current[key], draftRef.current[key], dirty.current.touchedIds, dirty.current.retiredDiscarded !== true)
+              ? mergeOverrides(baseline.current[key], draftRef.current[key], dirty.current.touchedIds, dirty.current.retiredDiscarded !== true)
               : field?.lines ? String(draftRef.current[key] ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : draftRef.current[key]
             if (JSON.stringify(currentValue) === JSON.stringify(operation.value)) dirty.current.delete(key)
           }
@@ -1440,9 +1090,7 @@ window.__ModuleLoader__.load({
           dirty.current.touchedIds = new Set()
           setDirtyKeys([...dirty.current])
           setConflicts([])
-          setStatus({ kind: 'ok', text: ops.some((operation) => operation.path[0] === 'proxyMode')
-            ? msg('已保存并切换模式，请在会话中选择对应模型。')
-            : msg('已保存；进行中的会话不会被中断。') })
+          setStatus({ kind: 'ok', text: msg('已保存；进行中的会话不会被中断。') })
           await reload(true)
           void accountAction('status')
           void pullModels(true)
@@ -1475,7 +1123,7 @@ window.__ModuleLoader__.load({
       }, [reload, remote])
 
       // 目录条目 + 已配置但目录里暂时没有的 ID：正在编辑的映射不能因为目录刷新而消失。
-      const rows = modelRows(models, draft[OVERRIDES_KEY], effectiveProxyMode)
+      const rows = modelRows(models, draft[OVERRIDES_KEY])
       const aistudioRows = aistudioModelRows(aistudioModels, draft[OVERRIDES_KEY])
       const editingDisabled = loading || saving || !view || !writable
       const savedVertexScope = vertexScope(baseline.current)
@@ -1496,12 +1144,10 @@ window.__ModuleLoader__.load({
       }
 
       const connection = connectionStatus(account, registered)
-      const fieldsFor = (group) => FIELDS.filter((field) => field.group === group
-        && (!effectiveProxyMode || !field.acpOnly)
-        && (effectiveProxyMode || !field.proxyOnly))
+      const fieldsFor = (group) => FIELDS.filter((field) => field.group === group)
       const fieldProps = { draft, dirtyKeys, conflicts, disabled: editingDisabled, editField }
        const tabsId = React.useId()
-       const pages = [['connection', t('连接')], ['models', t('模型')], ['aistudio', t('AI Studio')], ['vertex', 'Vertex AI'], ['quota', t('额度')], ['advanced', t('高级')]]
+       const pages = [['connection', t('连接')], ['models', t('模型')], ['aistudio', t('AI Studio')], ['vertex', 'Vertex AI'], ['advanced', t('高级')]]
        const tabId = (id) => `agy-settings-tab-${tabsId}-${id}`
        const panelId = (id) => `agy-settings-page-${tabsId}-${id}`
        const pageProps = (id) => ({ id: panelId(id), role: 'tabpanel', 'aria-labelledby': tabId(id),
@@ -1520,10 +1166,9 @@ window.__ModuleLoader__.load({
            event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[next]?.focus()
          },
        }, label)
-      const busy = ['connecting', 'cancelling'].includes(account?.state) || runtimeBusy(account?.runtime)
       const readonly = !loading && view && !writable
       const saveVisible = dirtyKeys.length > 0 || loading || readonly || conflicts.length > 0 || Boolean(status)
-      const modeColor = registered === false ? '#ef4444' : effectiveProxyMode ? '#eab308' : connection.color
+      const modeColor = registered === false ? '#ef4444' : connection.color
 
       return h('div', { className: 'antigravity-settings-card', style: { padding: '6px 2px 24px', display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '760px', margin: '0 auto', boxSizing: 'border-box', lineHeight: 1.5 } },
         h('header', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
@@ -1531,8 +1176,8 @@ window.__ModuleLoader__.load({
             h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Antigravity ACP'),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', opacity: .68 } },
               h(StatusDot, { color: modeColor }),
-              h('span', null, t(registered === false ? '路由未注册' : effectiveProxyMode ? '代理模式' : 'ACP 模式')),
-              !effectiveProxyMode ? h('span', null, '· ' + connection.label) : null))),
+              h('span', null, t(registered === false ? '路由未注册' : 'ACP 模式')),
+              h('span', null, '· ' + connection.label)))),
         h('div', { role: 'region', 'aria-label': t('设置保存操作'), style: { position: 'sticky', top: 0, zIndex: 20, flexShrink: 0, margin: '-6px -6px 0', padding: '6px 0', display: saveVisible ? 'grid' : 'none', gap: '6px', background: 'var(--dsh-surface, Canvas)' } },
           h('div', { style: { display: 'grid', gap: '6px', padding: '10px 14px', borderRadius: '12px', backdropFilter: 'blur(12px)', border: dirtyKeys.length ? '1px solid rgba(59,130,246,.35)' : '1px solid var(--agy-line)', background: dirtyKeys.length ? 'rgba(59,130,246,.12)' : 'color-mix(in srgb, currentColor 6%, transparent)' } },
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
@@ -1540,40 +1185,17 @@ window.__ModuleLoader__.load({
             dirtyKeys.length ? h('button', { type: 'button', disabled: loading || saving, onClick: discardDraft, style: { ...ACTION, minHeight: '30px', padding: '4px 10px' } }, t('撤销')) : null,
             h('span', { role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', opacity: .72 } }, dirtyKeys.length ? t('{count} 项未保存', { count: dirtyKeys.length }) : loading ? t('正在读取…') : readonly ? t('只读设置') : ''),
             h('button', { type: 'button', title: t('重新读取配置并保留草稿'), disabled: loading || saving, onClick: () => reload(), style: { ...ACTION, minHeight: '30px', padding: '4px 9px', borderColor: 'transparent', background: 'transparent', opacity: .72, marginLeft: 'auto' } }, t(loading ? '刷新中…' : '刷新'))),
-          conflicts.length ? h('p', { role: 'alert', style: { margin: 0, fontSize: '12px', lineHeight: 1.5, color: 'var(--agy-warn-text, #ca8a04)' } }, t('以下内容已在其他位置更新，已保留你的输入：') + conflicts.map((key) => t(key === OVERRIDES_KEY ? OVERRIDES_LABEL : key === ORCHESTRATOR_KEY ? ORCHESTRATOR_LABEL : key === FEATURES_KEY ? FEATURES_LABEL : FIELDS.find((field) => field.key === key)?.label ?? key)).join(t('、'))) : null,
+          conflicts.length ? h('p', { role: 'alert', style: { margin: 0, fontSize: '12px', lineHeight: 1.5, color: 'var(--agy-warn-text, #ca8a04)' } }, t('以下内容已在其他位置更新，已保留你的输入：') + conflicts.map((key) => t(key === OVERRIDES_KEY ? OVERRIDES_LABEL : FIELDS.find((field) => field.key === key)?.label ?? key)).join(t('、'))) : null,
           h(StatusNotice, { status }))),
 
         connectionSettingsDirty ? h(StatusNotice, { status: { kind: 'busy', text: t('请先保存网络设置，再连接或登录。') } }) : null,
-        proxyUnavailable ? h(StatusNotice, { status: { kind: 'error', text: t('代理路由未就绪，ACP 保持停用。请启用 Antigravity Proxy Router 组件。') } }) : null,
          h('div', { role: 'tablist', 'aria-label': t('设置分页'), className: 'agy-tabs' }, ...pages.map(pageButton)),
 
          h('div', pageProps('connection'),
-          h('section', { 'aria-label': t('运行模式') },
-            h(SectionHeading, { title: t('运行模式') }),
+          h('section', { 'aria-label': t('网络与 CLI') },
+            h(SectionHeading, { title: t('网络与 CLI'), description: t('AI Studio 与 Vertex AI 出网共用这里的代理设置；留空继承宿主代理环境。') }),
             h('div', { style: PANEL },
-              h('div', { role: 'note', 'aria-labelledby': 'agy-proxy-risk-title', style: { marginBottom: '12px', lineHeight: 1.5, color: 'var(--agy-warn-text, CanvasText)' } },
-                h('strong', { id: 'agy-proxy-risk-title' }, t('代理模式：账号停用风险')),
-                h('p', { style: { margin: '4px 0' } }, t('代理模式使用 Antigravity OAuth 从第三方客户端直连 Google。Google 的条款禁止此类访问，可能暂停或终止你的 Antigravity 和／或 Gemini CLI 账号。建议保持关闭，改用 AI Studio 或 Vertex AI 的官方 API。')),
-                h('a', { href: 'https://antigravity.google/terms', target: '_blank', rel: 'noopener noreferrer', style: { color: 'inherit', textDecoration: 'underline' } }, t('查看 Google Antigravity 服务条款'))),
-              h(SettingsFields, { ...fieldProps, fields: fieldsFor('mode') }),
-              dirtyKeys.includes('proxyMode') ? h('p', { role: 'status', style: { margin: '8px 0 0', fontSize: '11.5px', color: 'var(--agy-warn-text, #ca8a04)' } }, t('保存后切换到{mode}', { mode: t(draft.proxyMode ? '代理模式' : 'ACP 模式') })) : null)),
-          effectiveProxyMode
-            ? h('section', { 'aria-label': t('代理账户') },
-              h(SectionHeading, { title: t('代理账户') }),
-              h('div', { style: PANEL },
-                h(ProxyAccountPanel, { control: props.proxyControl, onAccountChanged: onProxyAccountChanged, disabled: !props.proxyControl || !view || !writable, connectDisabled: editingDisabled || connectionSettingsDirty })))
-            : h('section', { 'aria-label': t('账户连接') },
-              h(SectionHeading, { title: t('ACP 账户与连接') }),
-              h('div', { style: PANEL },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', borderRadius: '12px', background: connection.color + '1a', border: '1px solid ' + connection.color + '47', marginBottom: '12px' } },
-                  h('span', { 'aria-hidden': true, style: { width: '30px', height: '30px', borderRadius: '50%', background: connection.color, color: connection.busy ? '#1f1300' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700, flex: 'none' } }, connection.ready ? '✓' : connection.error ? '×' : '!'),
-                  h('div', { style: { minWidth: 0, flex: 1 } },
-                    h('div', { style: { fontSize: '14px', fontWeight: 700, lineHeight: 1.25 } }, connection.label),
-                    h('p', { role: 'status', style: { fontSize: '11.5px', lineHeight: 1.45, opacity: .75, overflowWrap: 'anywhere', margin: '2px 0 0' } }, connection.description))),
-                h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
-                  h('button', { type: 'button', style: PRIMARY, disabled: !props.control || busy || connectionSettingsDirty, onClick: () => accountAction('login') }, t(account?.state === 'connecting' ? '正在连接…' : '连接 / 登录 ACP')),
-                  h('button', { type: 'button', style: ACTION, disabled: !props.control || busy || connection.ready || connectionSettingsDirty, onClick: () => accountAction('warmup') }, t(connection.ready ? '已预热' : '立即预热')),
-                  ['connecting', 'cancelling'].includes(account?.state) ? h('button', { type: 'button', style: ACTION, disabled: account?.state === 'cancelling', onClick: () => accountAction('cancel') }, t(account?.state === 'cancelling' ? '正在取消…' : '取消连接')) : null)))),
+              h(SettingsFields, { ...fieldProps, fields: fieldsFor('network') })))),
 
          h('div', pageProps('models'),
           h('section', { 'aria-label': t('模型列表') },
@@ -1615,34 +1237,8 @@ window.__ModuleLoader__.load({
             h(ModelOverrideList, { rows: vertexModelRows(draft.vertexModels), overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
               emptyHint: '填写 Gemini 发布商模型 ID 后，这里会显示可编辑的模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' }))),
 
-         h('div', pageProps('quota'),
-          h(SettingsQuotaPanel, { readQuota: props.readQuota, source: effectiveProxyMode ? PROXY_PROVIDER : PROVIDER,
-            accountRevision: effectiveProxyMode ? previousProxyAccount.current?.revision : undefined,
-            cliQuotaOn: (dirtyKeys.includes('cliQuotaEnabled') ? baseline.current.cliQuotaEnabled : draft.cliQuotaEnabled) === true,
-            cliQuotaDirty: dirtyKeys.includes('cliQuotaEnabled') }),
-          h('section', { 'aria-label': t('额度取数方式') },
-            h(SectionHeading, { title: t('CLI 额度（可选）') }),
-            h('div', { style: PANEL },
-              h(SettingsFields, { ...fieldProps, fields: fieldsFor('quota') })))),
-
          h('div', pageProps('advanced'),
-          !effectiveProxyMode ? h('section', { 'aria-label': t('常用设置') },
-            h(SectionHeading, { title: t('会话偏好') }),
-            h('div', { style: PANEL },
-              h(SettingsFields, { ...fieldProps, fields: fieldsFor('general') }))) : null,
-          h(OrchestratorSection, { value: draft[ORCHESTRATOR_KEY], dirty: dirtyKeys.includes(ORCHESTRATOR_KEY), disabled: editingDisabled, onEdit: editOrchestrator }),
-          h(FeatureSection, { value: draft[FEATURES_KEY], disabled: editingDisabled, onEdit: editFeature }),
-          h(SettingsGroup, { title: t('网络与 CLI'), fields: fieldsFor('network'), fieldProps, open: effectiveProxyMode }),
-          !effectiveProxyMode ? h(SettingsGroup, { title: t('会话与进程'), fields: fieldsFor('advanced'), fieldProps }) : null,
-          !effectiveProxyMode ? h(PlainConfigDisclosure, { labels: PLAIN_FIELD_LABELS }) : null,
-          !effectiveProxyMode ? h('details', { className: 'agy-fold', style: { border: '1px solid var(--agy-line)', borderRadius: '10px', background: 'color-mix(in srgb, currentColor 3%, transparent)', padding: '8px 12px' }, 'aria-label': t('连接诊断') },
-            h('summary', { style: SUMMARY },
-              h('span', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-                h(StatusDot, { color: connection.color }),
-                h('span', { style: { fontSize: '12.5px', fontWeight: 550 } }, t('连接诊断'))),
-              h('small', { style: { fontSize: '11px', opacity: .58 } }, t('状态、并发与耗时'))),
-            h('div', { style: { marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--agy-line)' } },
-              account?.runtime ? RuntimeDetails({ runtime: account.runtime }) : h('p', { style: { margin: 0, fontSize: '12px', opacity: .6 } }, t('连接后显示运行详情。')))) : null))
+          h(PlainConfigDisclosure, { labels: PLAIN_FIELD_LABELS })))
     }
 
     /**
@@ -1723,7 +1319,7 @@ window.__ModuleLoader__.load({
         style: { display: 'block', width: compact ? '34px' : '100%', height: compact ? compactHeight + 'px' : '4px', borderRadius: '99px', overflow: 'hidden', background: TRACK },
       }, h('span', { style: { display: 'block', height: '100%', width: unknown ? '100%' : pct + '%', opacity: unknown ? .35 : 1, borderRadius: '99px', background: tone(bucket, stale) } }))
     }
-    function useQuota(readQuota, enabled = true, source, model, accountRevision) {
+    function useQuota(readQuota, enabled = true, source, model) {
       const [data, setData] = React.useState(null)
       const [refreshing, setRefreshing] = React.useState(false)
       const version = React.useRef(0)
@@ -1768,7 +1364,7 @@ window.__ModuleLoader__.load({
         })
         const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void load(false) }, 15_000)
         return () => { ++version.current; clearInterval(timer); off?.() }
-      }, [load, enabled, readQuota, update, source, model, accountRevision])
+      }, [load, enabled, readQuota, update, source, model])
       return { data: currentSource.current === source ? data : null, refreshing, load }
     }
     function CreditsDetails({ credits, pending }) {
@@ -1786,14 +1382,6 @@ window.__ModuleLoader__.load({
           credits?.updatedAt ? h('span', null, t(valid ? '余额更新于 {time}' : '最近查询 {time}', { time: new Date(credits.updatedAt).toLocaleString() })) : null) : null,
          credits?.stale ? h('p', { role: 'status', style: { margin: '4px 0 0', color: 'var(--agy-warn-text)' } }, t('余额缓存 · {reason}', { reason: t(credits.staleReason ?? '余额刷新失败') })) : null,
          credits?.error?.message ? h('p', { role: credits.status === 'error' ? 'alert' : 'status', style: { margin: '4px 0 0', overflowWrap: 'anywhere' } }, t(credits.error.message)) : null)
-    }
-    function SettingsQuotaPanel({ readQuota, source, accountRevision, cliQuotaOn, cliQuotaDirty }) {
-      const { data, refreshing, load } = useQuota(readQuota, true, source, undefined, accountRevision)
-       return h('section', { className: 'agy-usage-type', 'aria-label': t('套餐额度查询') },
-        h(SectionHeading, { title: t('套餐额度'), description: t(source === PROXY_PROVIDER ? '代理账户' : 'ACP 账户') + (cliQuotaDirty ? t(' · CLI 开关未保存') : cliQuotaOn ? t(' · CLI 补充取数') : ''),
-           action: h('button', { type: 'button', style: { ...ACTION, fontSize: 'inherit', minHeight: '26px', padding: '3px 10px' }, disabled: !readQuota || refreshing, 'aria-busy': refreshing || undefined, onClick: () => load(true) }, t(refreshing ? '正在拉取…' : '拉取额度')) }),
-        h('div', { style: PANEL },
-           data && (data.error?.code !== 'not-fetched' || data.credits?.status === 'ok') ? QuotaDetails({ data, refreshing, source }) : h('p', { role: 'status', className: 'agy-usage-secondary', style: { margin: 0 } }, t(refreshing ? '正在拉取…' : '暂无额度快照'))))
     }
     function QuotaDetails({ data, refreshing, load, model, source, onClose }) {
       const groups = quotaGroups(data)
@@ -1865,12 +1453,10 @@ window.__ModuleLoader__.load({
       if (minimum <= 25) return { short: t('偏少'), color: '#f97316', tint: true }
       return { short: '', color: '#22c55e' }
     }
-    function AgYQuotaPill({ store, readQuota, proxyControl }) {
+    function AgYQuotaPill({ store, readQuota }) {
       React.useSyncExternalStore(subscribeLocale, resolveLocale, resolveLocale)
       const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-      const isAcp = state?.current?.provider === PROVIDER
-      const isProxy = state?.current?.provider === PROXY_PROVIDER
-      const enabled = isAcp || isProxy
+      const enabled = state?.current?.provider === PROVIDER
       const model = state?.current?.model
       const quota = useQuota(readQuota, enabled, state?.current?.provider, model)
       const [expanded, setExpanded] = React.useState(false)
@@ -1880,25 +1466,6 @@ window.__ModuleLoader__.load({
        const dialog = React.useRef(null)
        const dialogId = `agy-quota-${React.useId()}`
        const closeDetails = () => { setExpanded(false); button.current?.focus?.({ preventScroll: true }) }
-      React.useEffect(() => {
-        if (!isProxy || !proxyControl) return
-        let active = true
-        let pending = false
-        const check = async () => {
-          if (pending) return
-          pending = true
-          try {
-            const value = unwrap(await proxyControl('account', { action: 'status' }))
-            if (active) readQuota?.observeProxyAccount?.(value.snapshot)
-          } catch { /* 账户轮询失败不覆盖额度查询自身的结果。 */ }
-          finally { pending = false }
-        }
-        void check()
-        const timer = setInterval(() => {
-          if (typeof document === 'undefined' || document.visibilityState !== 'hidden') void check()
-        }, 3000)
-        return () => { active = false; clearInterval(timer) }
-      }, [isProxy, proxyControl, readQuota])
       React.useEffect(() => { setExpanded(false) }, [enabled])
       React.useLayoutEffect(() => {
         if (!expanded) { setPosition(null); return undefined }
@@ -1945,7 +1512,7 @@ window.__ModuleLoader__.load({
       const notices = recentHistoryNotices(quota.data?.historyNotices)
       const miniBuckets = buckets.slice(0, 5)
       const miniHeight = miniBuckets.length <= 1 ? 6 : miniBuckets.length === 2 ? 5 : miniBuckets.length === 3 ? 4 : miniBuckets.length === 4 ? 3 : 2
-      const modeTag = t(isProxy ? '代理' : 'ACP')
+      const modeTag = t('ACP')
       const label = quota.data?.error?.code === 'not-fetched' ? t('暂无额度快照') : quota.data?.status === 'error' ? t('额度读取失败') : !quota.data ? t('正在读取额度') : !group ? t('额度未匹配，请选择具体模型') : !buckets.length ? t('额度未知') : buckets.map((b) => windowName(b) + ' ' + (b.disabled ? t('已停用') : percentage(b) === undefined ? t('额度未知') : t('{pct}% 剩余', { pct: Math.round(percentage(b)) }))).join(' · ')
       const title = modeTag + ' · ' + String(model ?? t('未选择模型')) + ' · ' + label + (quota.data?.stale ? t(' · 缓存数据') : '')
         + (notices.length ? t(' · 历史已裁剪') : '')
@@ -1982,8 +1549,6 @@ window.__ModuleLoader__.load({
       const listeners = new Set()
       const epochs = new Map()
       const modelsBySource = new Map()
-      let proxyAccountKey
-      let mode
       const read = async (force, source, model) => {
         const deadline = Date.now() + 20_000
         for (;;) {
@@ -1996,7 +1561,7 @@ window.__ModuleLoader__.load({
           if (service && typeof service[method] === 'function') {
             return await withTimeout(
               service[method]({
-                ...(source === PROVIDER ? { source: 'acp' } : source === PROXY_PROVIDER ? { source: 'proxy' } : {}),
+                ...(source === PROVIDER ? { source: 'acp' } : {}),
                 ...(model ? { model } : {}),
               }),
               force ? 60_000 : 5_000,
@@ -2026,21 +1591,6 @@ window.__ModuleLoader__.load({
         epochs.set(source, (epochs.get(source) ?? 0) + 1)
         for (const listener of listeners) listener(null, source)
       }
-      reader.observeProxyAccount = (snapshot) => {
-        if (!snapshot) return
-        const key = JSON.stringify([snapshot.revision, snapshot.phase === 'signed-in', snapshot.email])
-        if (proxyAccountKey !== undefined && key !== proxyAccountKey) {
-          proxyAccountKey = key
-          reader.invalidate(PROXY_PROVIDER)
-        } else proxyAccountKey = key
-      }
-      reader.observeMode = (source) => {
-        if (mode !== undefined && mode !== source) {
-          mode = source
-          reader.invalidate(PROVIDER)
-          reader.invalidate(PROXY_PROVIDER)
-        } else mode = source
-      }
       return reader
     }
 
@@ -2056,22 +1606,6 @@ window.__ModuleLoader__.load({
             return method === 'models' ? await pending : await withTimeout(pending, 60_000, msg('设置操作超时，请重试'))
           }
           if (Date.now() >= deadline) throw new Error(msg('设置控制服务未就绪，请确认 Host 与 Client 版本一致'))
-          await new Promise((resolve) => setTimeout(resolve, 500))
-        }
-      }
-    }
-
-    /** 代理账户控制读取器：remote.agyProxyAccount 由 Host 的代理行注册。 */
-    function makeProxyControlReader(scope) {
-      return async (method, request) => {
-        if (method !== 'account') throw new Error(msg('不支持的代理账户操作'))
-        const deadline = Date.now() + 20_000
-        for (;;) {
-          const service = scope.get('remote.agyProxyAccount')
-          if (typeof service?.account === 'function') {
-            return await withTimeout(service.account(request), 60_000, msg('代理账户操作超时，请重试'))
-          }
-          if (Date.now() >= deadline) throw new Error(msg('代理账户服务未就绪：请确认已启用本插件的代理路由组件（antigravity-proxy-router）'))
           await new Promise((resolve) => setTimeout(resolve, 500))
         }
       }
@@ -2107,24 +1641,11 @@ window.__ModuleLoader__.load({
      */
     const AGY_QUOTA_PACKAGE = 'dsh-bundle-antigravity-host'
     const AGY_QUOTA_SERVICE = 'agyQuota'
-    const AGY_PROXY_ACCOUNT_SERVICE = 'agyProxyAccount'
     const AGY_AISTUDIO_SERVICE = 'agyAistudio'
 
     function strictCodec(typeSymbol, parse) {
       const schema = { parse }
       return { mode: 'strict', typeSymbol, create: () => schema }
-    }
-
-    function parseProxyAccountRequest(value) {
-      if (value === undefined || value === null) return {}
-      if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid AgYProxyAccountRequest')
-      if (value.action !== undefined && !['status', 'login', 'cancel', 'logout'].includes(value.action)) throw new TypeError('Invalid AgYProxyAccountRequest.action')
-      return value
-    }
-
-    function parseProxyAccountResult(value) {
-      if (!value || typeof value !== 'object' || typeof value.message !== 'string' || !value.snapshot || typeof value.snapshot !== 'object') throw new TypeError('Invalid AgYProxyAccountResult')
-      return value
     }
 
     function parseQuotaRequest(value) {
@@ -2180,21 +1701,6 @@ window.__ModuleLoader__.load({
             return value
           }),
         })),
-      ],
-    }
-
-    const AGY_PROXY_REMOTE = {
-      package: AGY_QUOTA_PACKAGE,
-      descriptors: [
-        {
-          id: `${AGY_QUOTA_PACKAGE}#${AGY_PROXY_ACCOUNT_SERVICE}/account`,
-          service: AGY_PROXY_ACCOUNT_SERVICE,
-          namespace: AGY_PROXY_ACCOUNT_SERVICE,
-          method: 'account',
-          invocation: { kind: 'direct' },
-          parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYProxyAccountRequest`, parseProxyAccountRequest) }],
-          result: strictCodec(`${AGY_QUOTA_PACKAGE}#AgYProxyAccountResult`, parseProxyAccountResult),
-        },
       ],
     }
 
@@ -2383,7 +1889,6 @@ window.__ModuleLoader__.load({
         }, 'antigravity: scoped control styles')
         const readQuota = makeQuotaReader(ctx)
         const control = makeControlReader(ctx)
-        const proxyControl = makeProxyControlReader(ctx)
         const aistudioControl = makeAistudioControlReader(ctx)
         const readVertexModels = makeVertexModelsReader(ctx)
         // 挂载本包贡献的 remote（幂等，随 fiber 一起 dispose）。挂载失败不影响其它卡片：
@@ -2391,7 +1896,7 @@ window.__ModuleLoader__.load({
         try {
           const mounted = ctx.remote.$mount({
             package: AGY_QUOTA_PACKAGE,
-            descriptors: [...AGY_QUOTA_REMOTE.descriptors, ...AGY_PROXY_REMOTE.descriptors, ...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS],
+            descriptors: [...AGY_QUOTA_REMOTE.descriptors, ...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS],
           })
           ctx.effect(() => mounted, 'antigravity-acp: mount quota remote')
         } catch (error) {
@@ -2406,7 +1911,7 @@ window.__ModuleLoader__.load({
                   id: 'antigravity-acp',
                   order: 42,
                   label: () => 'Antigravity ACP',
-                  inject: () => ({ remote: ctx.remote, control, proxyControl, readQuota, aistudioControl, readVertexModels }),
+                  inject: () => ({ remote: ctx.remote, control, readQuota, aistudioControl, readVertexModels }),
                 },
                 AntigravitySettingsCard,
               ),
@@ -2434,7 +1939,6 @@ window.__ModuleLoader__.load({
                     inject: (sessionId) => ({
                       store: scope.modelDirectories.directoryFor(sessionId).store,
                       readQuota,
-                      proxyControl,
                     }),
                   },
                   AgYQuotaPill,

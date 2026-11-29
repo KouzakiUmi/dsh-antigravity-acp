@@ -93,6 +93,46 @@ describe('Vertex credentials file', () => {
     } finally { cleanup() }
   })
 
+  it('prefers the configured service account key over the ADC chain', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const { privateKey } = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+      })
+      const file = join(dir, 'configured-sa.json')
+      writeFileSync(file, JSON.stringify({
+        type: 'service_account', client_email: 'runner@fixture.iam.gserviceaccount.com',
+        private_key: privateKey, private_key_id: 'fixture-key', token_uri: 'https://oauth2.googleapis.com/token',
+      }))
+      // ADC 链上另有一个可用文件，用来证明配置路径优先。
+      const adc = join(dir, 'adc.json')
+      writeFileSync(adc, JSON.stringify({
+        type: 'authorized_user', client_id: 'fixture-client', client_secret: 'fixture-secret',
+        refresh_token: 'fixture-refresh',
+      }))
+      const service = mockProcess()
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ access_token: 'fixture-configured-token' }))
+      const host = { platform: 'linux', home: '/home/fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: adc }, serviceAccountKey: file }
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).resolves.toBe('fixture-configured-token')
+      expect(service.spawn).not.toHaveBeenCalled()
+      expect(String(fetch.mock.calls[0]?.[1]?.body)).toContain('jwt-bearer')
+    } finally { cleanup() }
+  })
+
+  it('fails instead of falling back when the configured key is unusable', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const file = join(dir, 'broken-sa.json')
+      writeFileSync(file, '{"type":"service_account"}')
+      const service = mockProcess()
+      const host = { platform: 'linux', home: '/home/fixture', env: {}, serviceAccountKey: file }
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, {})).rejects.toThrow('服务账号密钥不可用')
+      expect(service.spawn).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
   it('falls back to gcloud when the credentials file is unusable', async () => {
     const { dir, cleanup } = workspace()
     try {

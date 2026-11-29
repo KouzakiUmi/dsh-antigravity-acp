@@ -17,7 +17,7 @@ import type { InvocationDescriptor, TypertCodec, TypertSchema } from '@deepseek-
 import { credentialRef, isCredentialRefName } from '@deepseek-ai/dsh-credentials'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { redactSensitiveText } from '../runtime/redact.js'
-import type { ModelSnapshot } from '../quota/control.js'
+import type { ModelSnapshot } from '../runtime/model-snapshot.js'
 import type { AistudioAdapter } from './adapter.js'
 import { isRecord, redactAistudioError } from './response-observation.js'
 import type { AistudioUsageResult } from './usage.js'

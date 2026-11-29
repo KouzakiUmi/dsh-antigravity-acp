@@ -3,7 +3,7 @@ import type { LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk }
 import type { AdapterPreparedCall, AdapterRequestOptions } from '../adapter/request-options.js'
 import { buildGeminiPayload } from '../adapter/gemini-payload.js'
 import { assembleGeminiStream, createGeminiBlockAssembler } from '../proxy/gemini-stream.js'
-import { reportsContextWindowExceeded } from '../proxy/payload.js'
+import { reportsContextWindowExceeded } from '../proxy/gemini-parts.js'
 import { ProxyTransportError, readProxyText } from '../proxy/transport.js'
 import { llmError } from '../runtime/llm-error.js'
 import { ProxyConfigError } from '../runtime/proxy-env.js'
@@ -136,7 +136,7 @@ export class VertexAdapter extends LlmAdapter {
       const token = await this.options.token(signal)
       this.syncScope()
       if (signal.aborted) { yield finishChunk('aborted', 'CANCELLED'); return }
-      const response = await this.post(vertexStreamUrl(target), token, request, transport, requestSignal)
+      const response = await this.post(vertexStreamUrl(target), token, target, request, transport, requestSignal)
       if (requestSignal.aborted) {
         void response.body?.cancel().catch(() => undefined)
         signal.throwIfAborted()
@@ -152,13 +152,20 @@ export class VertexAdapter extends LlmAdapter {
     }
   }
 
-  private async post(url: string, token: string, payload: Record<string, unknown>, transport: AbortController, signal: AbortSignal): Promise<Response> {
+  private async post(url: string, token: string, target: VertexTarget, payload: Record<string, unknown>, transport: AbortController, signal: AbortSignal): Promise<Response> {
     let timedOut = false
     const timer = setTimeout(() => { timedOut = true; transport.abort() }, HEADER_TIMEOUT_MS)
     try {
       return await this.options.fetch(url, {
         method: 'POST', redirect: 'error', signal,
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'text/event-stream' },
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'text/event-stream',
+          // 用户 ADC 必须带 quota project，否则 aiplatform 返回 403
+          // 「requires a quota project」（与 discovery.ts 同口径）。
+          'x-goog-user-project': target.project,
+        },
         body: JSON.stringify(payload),
       })
     } catch (error) {

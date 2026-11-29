@@ -7,6 +7,8 @@ export interface VertexSettingsBus {
   models(): readonly string[]
   modelSettings(): { modelOverrides?: Record<string, ModelOverride> }
   proxySettings(): { proxyUrl?: string; proxyBypass?: string }
+  /** 服务账号密钥文件路径；空表示走 ADC 查找链。 */
+  serviceAccountKey?(): string | undefined
   subscribe(listener: () => void): () => void
 }
 

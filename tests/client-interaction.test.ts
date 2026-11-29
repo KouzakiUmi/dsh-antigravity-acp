@@ -225,27 +225,6 @@ it('设置与额度药丸跟随 DSH 语言，不因浏览器语言或界面切�
 })
 
 describe('quota pill with real React state and effects', () => {
-  it('设置页关闭时，实际共享读取器仍随代理退出和换账户清空并更新药丸', async () => {
-    let snapshot = { phase: 'signed-in', revision: 1 }
-    const quotaRead = vi.fn(async () => snapshot.phase === 'signed-in'
-      ? { status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: snapshot.revision === 1 ? 81 : 34 }] }] }
-      : { status: 'error', groups: [], error: { message: '代理账户未登录' } })
-    const { Pill, intervals, reader } = loadCard(quotaRead)
-    const proxyControl = async () => ({ snapshot })
-    const store = { subscribe: () => () => {}, getSnapshot: () => state }
-    const state = { current: { provider: 'antigravity-proxy', model: 'antigravity-gemini-3.8-flash' } }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Pill, { store, readQuota: reader, proxyControl })) })
-    renderers.push(renderer)
-    expect(renderer.root.findByProps({ role: 'progressbar' }).props['aria-valuenow']).toBe(81)
-    snapshot = { phase: 'signed-out', revision: 2 }
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 3000) timer.callback() })
-    expect(renderer.root.findAllByProps({ role: 'progressbar' })).toHaveLength(0)
-    snapshot = { phase: 'signed-in', revision: 3 }
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 3000) timer.callback() })
-    expect(renderer.root.findByProps({ role: 'progressbar' }).props['aria-valuenow']).toBe(34)
-    expect(quotaRead).toHaveBeenCalledTimes(3)
-  })
   it('共享额度读取器通知自身时也结束刷新，可再次手动刷新', async () => {
     const listeners = new Set<(value: unknown, source: unknown) => void>()
     const snapshot = { status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 82 }] }] }
@@ -261,28 +240,6 @@ describe('quota pill with real React state and effects', () => {
     expect(button(renderer, '刷新额度').props.disabled).toBe(false)
     await act(async () => { renderer.root.findByProps({ 'aria-label': '关闭额度详情' }).props.onClick() })
     expect(renderer.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
-  })
-  it('ACP 与代理切换时清除旧额度并立即取新数据，代理模型可匹配额度组', async () => {
-    const { Pill } = loadCard()
-    const pending = deferred<unknown>()
-    let snapshot = { current: { provider: 'antigravity-acp', model: 'gemini-flash' } }
-    const listeners = new Set<() => void>()
-    const store = { subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }, getSnapshot: () => snapshot }
-    const readQuota = vi.fn(async () => ({ status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 82 }] }] }) as unknown)
-    readQuota.mockImplementationOnce(async () => ({ status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 82 }] }] }))
-    readQuota.mockImplementationOnce(() => pending.promise)
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Pill, { store, readQuota })) })
-    renderers.push(renderer)
-    expect(renderer.root.findByProps({ role: 'progressbar' }).props['aria-valuenow']).toBe(82)
-    await act(async () => {
-      snapshot = { current: { provider: 'antigravity-proxy', model: 'antigravity-gemini-3.8-flash' } }
-      for (const listener of listeners) listener()
-    })
-    expect(readQuota).toHaveBeenCalledTimes(2)
-    expect(renderer.root.findAllByProps({ role: 'progressbar' })).toHaveLength(0)
-    await act(async () => { pending.resolve({ status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 42 }] }] }) })
-    expect(renderer.root.findByProps({ role: 'progressbar' }).props['aria-valuenow']).toBe(42)
   })
 
   it('跨家族官方映射使用实际路由模型的额度组', async () => {
@@ -395,16 +352,6 @@ describe('quota pill with real React state and effects', () => {
 })
 
 describe('settings card with real React state and effects', () => {
-  it('在关闭默认的代理模式开关前显示条款和账号停用风险', async () => {
-    const { renderer } = await mount(transport(document({ proxyMode: false })).remote, controlWith())
-    expect(fieldInput(renderer, 'proxyMode').props.checked).toBe(false)
-    const elements = renderer.root.findAll(node => typeof node.type === 'string')
-    const warning = elements.findIndex(node => node.props.role === 'note' && node.props['aria-labelledby'] === 'agy-proxy-risk-title')
-    expect(warning).toBeGreaterThanOrEqual(0)
-    expect(warning).toBeLessThan(elements.indexOf(fieldInput(renderer, 'proxyMode')))
-    expect(elements[warning]!.findByType('a').props.href).toBe('https://antigravity.google/terms')
-    expect(renderedText(renderer)).toContain('可能暂停或终止你的 Antigravity 和／或 Gemini CLI 账号')
-  })
   it('页签支持方向键、首尾跳转及与面板互相标注', async () => {
     const service = transport()
     const { renderer } = await mount(service.remote)
@@ -415,26 +362,26 @@ describe('settings card with real React state and effects', () => {
       await act(async () => { tabs[index]!.props.onKeyDown({ key, preventDefault, currentTarget: { parentElement: { querySelectorAll: () => nodes } } }) })
       return preventDefault
     }
-    expect(tabs.map(tab => tab.props.tabIndex)).toEqual([0, -1, -1, -1, -1, -1])
+    expect(tabs.map(tab => tab.props.tabIndex)).toEqual([0, -1, -1, -1, -1])
     expect(await press(0, 'ArrowLeft')).toHaveBeenCalledOnce()
-    expect(nodes[5]!.focus).toHaveBeenCalledOnce()
-    const panel = renderer.root.findByProps({ id: tabs[5]!.props['aria-controls'] })
-    expect(panel.props).toMatchObject({ 'aria-labelledby': tabs[5]!.props.id, hidden: false })
-    await press(5, 'Home')
+    expect(nodes[4]!.focus).toHaveBeenCalledOnce()
+    const panel = renderer.root.findByProps({ id: tabs[4]!.props['aria-controls'] })
+    expect(panel.props).toMatchObject({ 'aria-labelledby': tabs[4]!.props.id, hidden: false })
+    await press(4, 'Home')
     expect(tabs[0]!.props['aria-selected']).toBe(true)
     expect(panel.props.hidden).toBe(true)
     await press(0, 'ArrowRight')
     expect(tabs[1]!.props.tabIndex).toBe(0)
     await press(1, 'End')
-    expect(tabs[5]!.props.tabIndex).toBe(0)
-    expect(await press(5, 'Tab')).not.toHaveBeenCalled()
+    expect(tabs[4]!.props.tabIndex).toBe(0)
+    expect(await press(4, 'Tab')).not.toHaveBeenCalled()
   })
 
   it('宿主读取悬挂时显示可重试错误，恢复后仍保留草稿', async () => {
     vi.useFakeTimers()
     const service = transport()
     const { renderer } = await mount(service.remote, controlWith())
-    await act(async () => { fieldInput(renderer, 'proxyMode').props.onChange({ target: { checked: true } }) })
+    await act(async () => { fieldInput(renderer, 'proxyUrl').props.onChange({ target: { value: 'http://127.0.0.1:7890' } }) })
     const stalled = deferred<SettingsDocument>()
     service.describe.mockReturnValueOnce(stalled.promise)
     const refresh = () => renderer.root.findByProps({ title: '重新读取配置并保留草稿' })
@@ -443,28 +390,9 @@ describe('settings card with real React state and effects', () => {
     expect(refresh().props.disabled).toBe(false)
     await act(async () => { await refresh().props.onClick() })
     expect(renderedText(renderer)).not.toContain('读取设置超时')
-    expect(fieldInput(renderer, 'proxyMode').props.checked).toBe(true)
-    await act(async () => { stalled.resolve(document({ proxyMode: false }, 99)) })
-    expect(fieldInput(renderer, 'proxyMode').props.checked).toBe(true)
-  })
-  it('实际共享读取器丢弃旧账户的迟到广播，不覆盖新账户已成功额度', async () => {
-    const pending = deferred<unknown>()
-    const quotaRead = vi.fn(async () => ({ status: 'ok', groups: [{ name: 'CURRENT-B', buckets: [{ remainingPct: 34 }] }] }) as unknown)
-    quotaRead.mockImplementationOnce(() => pending.promise)
-    const { reader } = loadCard(quotaRead)
-    const service = transport(document({ proxyMode: true }))
-    let snapshot = { phase: 'signed-in', revision: 1, message: 'A' }
-    const proxyControl = async () => ({ snapshot })
-    const { renderer, intervals } = await mount(service.remote, undefined, proxyControl, reader)
-    let first: Promise<void> | undefined
-    await act(async () => { first = button(renderer, '拉取额度').props.onClick() })
-    snapshot = { phase: 'signed-in', revision: 3, message: 'B' }
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 3000) timer.callback() })
-    await act(async () => { await button(renderer, '拉取额度').props.onClick() })
-    expect(renderedText(renderer)).toContain('CURRENT-B')
-    await act(async () => { pending.resolve({ status: 'error', groups: [], error: { message: 'STALE-A-ACCOUNT-CHANGED' } }); await first })
-    expect(renderedText(renderer)).toContain('CURRENT-B')
-    expect(renderedText(renderer)).not.toContain('STALE-A-ACCOUNT-CHANGED')
+    expect(fieldInput(renderer, 'proxyUrl').props.value).toBe('http://127.0.0.1:7890')
+    await act(async () => { stalled.resolve(document({ proxyUrl: 'http://stale:7890' }, 99)) })
+    expect(fieldInput(renderer, 'proxyUrl').props.value).toBe('http://127.0.0.1:7890')
   })
   it('保存栏常驻顶部，只提供一个保存入口，编辑和撤销更新未保存计数', async () => {
     const service = transport(document())
@@ -482,170 +410,13 @@ describe('settings card with real React state and effects', () => {
     expect(button(renderer, '保存').props.disabled).toBe(true)
   })
 
-  it('未保存网络设置阻止使用旧设置连接，但取消登录仍可用', async () => {
-    const service = transport(document({ proxyMode: true }))
-    const proxyControl = vi.fn(async () => ({ snapshot: { phase: 'pending-login', connectionStage: 'authorizing', revision: 0, message: '等待授权' } }))
-    const { renderer } = await mount(service.remote, undefined, proxyControl)
-    await act(async () => { fieldInput(renderer, 'proxyUrl').props.onChange({ target: { value: 'http://127.0.0.1:7890' } }) })
-    expect(renderedText(renderer)).toContain('请先保存网络设置')
-    expect(button(renderer, '取消登录').props.disabled).toBe(false)
-    await act(async () => { await button(renderer, '取消登录').props.onClick() })
-    expect(proxyControl).toHaveBeenCalledWith('account', { action: 'cancel' })
-  })
 
-  it('授权等待与回调完成阶段清晰可见，阶段轮询不重复拉取目录', async () => {
-    const service = transport(document({ proxyMode: true }))
-    let snapshot = { phase: 'signed-out', connectionStage: '', message: '未登录', revision: 0 }
-    const proxyControl = vi.fn(async (_method: string, request: { action: string }) => {
-      if (request.action === 'login') snapshot = { phase: 'pending-login', connectionStage: 'authorizing', message: '请在浏览器授权', revision: 0 }
-      return { snapshot, message: snapshot.message, ...(request.action === 'login' ? { authorizationUrl: 'https://accounts.google.com/synthetic' } : {}) }
-    })
-    const { renderer, intervals } = await mount(service.remote, controlWith(), proxyControl)
-    expect(renderedText(renderer)).toContain('无需 agy CLI')
-    await act(async () => { await button(renderer, '连接代理账户').props.onClick() })
-    expect(oauthLinks(renderer)).toHaveLength(1)
-    const link = oauthLinks(renderer)[0]!
-    expect(link.children.join('')).toBe('打开 Google 授权页')
-    expect(link.props.rel).toContain('noopener')
-    const calls = proxyControl.mock.calls.length
-    snapshot = { phase: 'pending-login', connectionStage: 'finishing', message: '授权已收到，正在检测项目', revision: 0 }
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 3000) timer.callback() })
-    expect(proxyControl.mock.calls.length).toBeGreaterThan(calls)
-    expect(renderedText(renderer)).toContain('正在完成登录')
-    expect(renderedText(renderer)).toContain('授权已收到，正在检测项目')
-    expect(oauthLinks(renderer)).toHaveLength(0)
-    expect(button(renderer, '取消登录').props.disabled).toBe(false)
-  })
 
-  it('设置页自动读快照，只在点击时请求刷新', async () => {
-    const service = transport(document({ proxyMode: true }))
-    const readQuota = vi.fn(async (_force: boolean, _source?: string, _model?: string) => ({ status: 'ok', groups: [{ name: 'Gemini', buckets: [{ window: '5h', remainingPct: 73 }] }] }) as unknown)
-    const { renderer, intervals } = await mount(service.remote, undefined, undefined, readQuota)
-    expect(readQuota).toHaveBeenCalledWith(false, 'antigravity-proxy', undefined)
-    expect(renderedText(renderer)).toContain('73')
-    await act(async () => { for (const timer of intervals.values()) timer.callback() })
-    expect(readQuota.mock.calls.every(([force]) => force === false)).toBe(true)
-    await act(async () => { await button(renderer, '拉取额度').props.onClick() })
-    expect(readQuota).toHaveBeenCalledWith(true, 'antigravity-proxy', undefined)
-    expect(renderedText(renderer)).toContain('73')
-    readQuota.mockRejectedValueOnce(new Error('额度网络超时'))
-    await act(async () => { await button(renderer, '拉取额度').props.onClick() })
-    expect(renderedText(renderer)).toContain('73')
-    expect(renderedText(renderer)).toContain('缓存数据 · Error: 额度网络超时')
-    expect(button(renderer, '拉取额度').props.disabled).toBe(false)
-  })
 
-  it('设置页切换额度来源时清空旧结果，不接纳旧模式的迟到请求', async () => {
-    const service = transport(document({ proxyMode: true }))
-    const pending = deferred<unknown>()
-    const readQuota = vi.fn((force: boolean) => force ? pending.promise : Promise.resolve({ status: 'error', groups: [], error: { code: 'not-fetched' } }))
-    const { renderer } = await mount(service.remote, undefined, undefined, readQuota)
-    let request: Promise<void> | undefined
-    await act(async () => { request = button(renderer, '拉取额度').props.onClick() })
-    await act(async () => { service.change(document({ proxyMode: false }, 2)) })
-    await act(async () => { pending.resolve({ status: 'ok', groups: [{ name: 'former-account', buckets: [{ remainingPct: 99 }] }] }); await request })
-    expect(renderedText(renderer)).not.toContain('former-account')
-    expect(renderedText(renderer)).toContain('暂无额度快照')
-    expect(button(renderer, '拉取额度').props.disabled).toBe(false)
-  })
-  it('模式草稿不冒充已生效模式，代理模式保存后显示对应连接控件', async () => {
-    const service = transport(document())
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'idle', message: 'ready' }
-      : { status: 'ok', models: [] })
-    const { renderer } = await mount(service.remote, control)
-    await act(async () => { fieldInput(renderer, 'proxyMode').props.onChange({ target: { checked: true } }) })
-    expect(service.mutate).not.toHaveBeenCalled()
-    expect(renderedText(renderer)).toContain('保存后切换到代理模式')
-    expect(renderedText(renderer)).not.toContain('生成与套餐额度使用此账户')
-    expect(button(renderer, '连接 / 登录 ACP')).toBeDefined()
-    await act(async () => { service.change(document({ proxyMode: true }, 2)) })
-    expect(button(renderer, '连接 / 登录 ACP')).toBeUndefined()
-    expect(button(renderer, '立即预热')).toBeUndefined()
-    expect(renderedText(renderer)).toContain('生成与套餐额度使用此账户')
-  })
 
-  it('代理组件缺席时仍停用 ACP，不提供任何 ACP 连接操作', async () => {
-    const service = transport(document({ proxyMode: true }))
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'idle', message: 'ready', generationMode: { requested: 'proxy', active: 'acp', proxyRouterReady: false } }
-      : { status: 'ok', models: [] })
-    const { renderer } = await mount(service.remote, control)
-    expect(renderedText(renderer)).toContain('代理路由未就绪，ACP 保持停用')
-    expect(renderedText(renderer)).toContain('未注册')
-    expect(renderedText(renderer)).toContain('生成与套餐额度使用此账户')
-    expect(button(renderer, '连接 / 登录 ACP')).toBeUndefined()
-    expect(renderer.root.findAllByProps({ name: 'agyCliPath' })).toHaveLength(1)
-    expect(renderer.root.findAllByProps({ name: 'binaryPath' })).toHaveLength(0)
-  })
 
-  it('代理 OAuth 完成和退出后自动更新目录，终态移除旧授权提示与链接', async () => {
-    const service = transport(document({ proxyMode: true }))
-    let snapshot = { phase: 'signed-out', message: '请连接代理账户', revision: 0 }
-    const proxyControl = vi.fn(async (_method: string, request: { action: string }) => {
-      if (request.action === 'login') {
-        snapshot = { phase: 'pending-login', message: '等待浏览器授权', revision: 1 }
-        return { snapshot, message: snapshot.message, authorizationUrl: 'https://accounts.google.com/synthetic' }
-      }
-      if (request.action === 'logout') snapshot = { phase: 'signed-out', message: '已退出登录', revision: 3 }
-      return { snapshot, message: snapshot.message }
-    })
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'idle', message: 'ready' }
-      : snapshot.phase === 'signed-in'
-        ? { status: 'ok', models: [{ id: 'antigravity-gemini-4-neon', name: 'Gemini Neon' }] }
-        : { status: 'error', models: [], message: '代理账户尚未连接' })
-    const { renderer, intervals } = await mount(service.remote, control, proxyControl)
-    await act(async () => { await button(renderer, '连接代理账户').props.onClick() })
-    expect(oauthLinks(renderer)).toHaveLength(1)
-    const pulls = control.mock.calls.filter(([method]) => method === 'models').length
-    snapshot = { phase: 'signed-in', message: '代理账户已就绪', revision: 2 }
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 3000) timer.callback() })
-    expect(control.mock.calls.filter(([method]) => method === 'models').length).toBeGreaterThan(pulls)
-    expect(renderedText(renderer)).toContain('Gemini Neon')
-    expect(renderedText(renderer)).not.toContain('等待浏览器授权')
-    expect(oauthLinks(renderer)).toHaveLength(0)
-    await act(async () => { await button(renderer, '退出登录').props.onClick() })
-    expect(renderedText(renderer)).not.toContain('Gemini Neon')
-    expect(renderedText(renderer)).toContain('代理账户尚未连接')
-  })
 
-  it('代理授权失败显示轮询得到的具体原因，并清理旧授权链接', async () => {
-    const service = transport(document({ proxyMode: true }))
-    let snapshot = { phase: 'signed-out', message: '未连接', revision: 0 }
-    const proxyControl = vi.fn(async (_method: string, request: { action: string }) => {
-      if (request.action === 'login') snapshot = { phase: 'pending-login', message: '等待浏览器授权', revision: 1 }
-      return { snapshot, message: snapshot.message, ...(snapshot.phase === 'pending-login' ? { authorizationUrl: 'https://accounts.google.com/synthetic' } : {}) }
-    })
-    const { renderer, intervals } = await mount(service.remote, undefined, proxyControl)
-    await act(async () => { await button(renderer, '连接代理账户').props.onClick() })
-    snapshot = { phase: 'login-failed', message: '上游项目初始化失败，请重新连接', revision: 2 }
-    await act(async () => { for (const timer of intervals.values()) if (timer.delay === 3000) timer.callback() })
-    expect(renderedText(renderer)).toContain('上游项目初始化失败，请重新连接')
-    expect(renderedText(renderer)).not.toContain('等待浏览器授权')
-    expect(oauthLinks(renderer)).toHaveLength(0)
-  })
 
-  it('连接请求尚未返回时可以取消，迟到授权结果不恢复登录界面', async () => {
-    const service = transport(document({ proxyMode: true }))
-    const pending = deferred<unknown>()
-    const proxyControl = vi.fn(async (_method: string, request: { action: string }) => request.action === 'login'
-      ? pending.promise
-      : { snapshot: { phase: 'signed-out', message: '代理模式登录已取消', revision: 1 }, message: '代理模式登录已取消' })
-    const { renderer } = await mount(service.remote, undefined, proxyControl)
-    let login: Promise<void> | undefined
-    await act(async () => { login = button(renderer, '连接代理账户').props.onClick() })
-    expect(button(renderer, '取消登录').props.disabled).toBe(false)
-    await act(async () => { await button(renderer, '取消登录').props.onClick() })
-    expect(proxyControl).toHaveBeenCalledWith('account', { action: 'cancel' })
-    await act(async () => {
-      pending.resolve({ snapshot: { phase: 'pending-login', message: '等待授权', revision: 0 }, authorizationUrl: 'https://accounts.google.com/stale' })
-      await login
-    })
-    expect(oauthLinks(renderer)).toHaveLength(0)
-    expect(button(renderer, '连接代理账户').props.disabled).toBe(false)
-    expect(renderedText(renderer)).not.toContain('等待授权')
-  })
 
   /** 目录桩：两个模型，供逐模型设置渲染。 */
   const catalog = () => ({ status: 'ok' as const, models: [
@@ -659,20 +430,21 @@ describe('settings card with real React state and effects', () => {
 
   it('设置卡片只提交即时字段，普通配置以重载指引呈现', async () => {
     const liveKeys: readonly string[] = [...LIVE_SETTING_KEYS]
-    // 复合字典字段（modelOverrides / orchestrator / features）由专属控件渲染，不计入普通即时输入框统计。
-    const fields = liveKeys.filter(key => key !== 'modelOverrides' && key !== 'proxyBypass' && key !== 'orchestrator' && key !== 'features')
+    // modelOverrides 由逐模型行渲染，proxyBypass 不提供控件，都不计入普通即时输入框统计。
+    const fields = liveKeys.filter(key => key !== 'modelOverrides' && key !== 'proxyBypass')
     // 普通（非 volatile）配置：宿主既不投影也不接受写入，不能出现在可编辑控件里。
+    // 本卡片只拥有即时字段，因此普通配置就是 Config 里不即时（非 volatile）的那些键。
     const plainFields = Object.keys(Config.dict ?? {}).filter(key => !liveKeys.includes(key))
-    expect(plainFields).toEqual(expect.arrayContaining(['binaryPath', 'autoDownload', 'acpVersion', 'extraArgs', 'maxConcurrentSessions', 'queueTimeoutMs', 'requestTimeoutMs', 'handshakeTimeoutMs', 'authTimeoutMs', 'promptTimeoutMs', 'bridgeParkSettleMs']))
+    expect(plainFields).toEqual([])
     expect(fields).not.toContain('proxyBypass')
-    const values = liveHostConfig(Config({ autoWarmup: false }))
+    const values = liveHostConfig(Config({ vertexEnabled: false }))
     const projected: Record<string, unknown> = Object.fromEntries(fields.map(key => [key, Reflect.get(values, key)]))
     const service = transport(document(projected))
     service.mutate.mockImplementation(async (_ns, ops, revision) => {
       expect(revision).toBe(1)
       for (const value of ops) {
         const op = value as { path: string[]; value: unknown }
-        expect([...fields, 'modelOverrides', 'orchestrator', 'features']).toContain(op.path[0])
+        expect([...fields, 'modelOverrides']).toContain(op.path[0])
         projected[op.path[0]!] = op.value
       }
       service.change(document(projected, 2))
@@ -707,8 +479,7 @@ describe('settings card with real React state and effects', () => {
     })
     expect(button(renderer, '保存').props.disabled, renderedText(renderer)).toBe(true)
     expect(fieldInput(renderer, 'proxyUrl').props.value).toBe('test-value')
-    expect(fieldInput(renderer, 'cliQuotaEnabled').props.type).toBe('checkbox')
-    expect(renderedText(renderer)).toContain('已保存并切换模式')
+    expect(renderedText(renderer)).toContain('已保存；进行中的会话不会被中断')
   })
 
   it('逐模型设置只提交有意义的字段，清空的项从配置里移除', async () => {
@@ -996,7 +767,8 @@ describe('settings card with real React state and effects', () => {
     vi.setSystemTime(NOW)
     const service = transport(document({ modelOverrides: { 'claude-opus-5-5': { enabled: true }, 'unknown-model': {} } }))
     const { renderer } = await mount(service.remote, controlWith())
-    expect(modelControl(renderer, 'enabled', 'claude-opus-5-5').props['aria-label']).toBe('Claude Opus 5.5')
+    // 内置名表只覆盖退役家族，其它已配置 ID 显示原始 ID。
+    expect(modelControl(renderer, 'enabled', 'claude-opus-5-5').props['aria-label']).toBe('claude-opus-5-5')
     expect(modelControl(renderer, 'enabled', 'unknown-model')).toBeDefined()
     await act(async () => { modelControl(renderer, 'effort', 'gemini-3-pro').props.onChange({ target: { value: 'low' } }) })
     expect(modelControl(renderer, 'enabled', 'claude-opus-5-5')).toBeDefined()
@@ -1095,62 +867,44 @@ describe('settings card with real React state and effects', () => {
 
   it('已配置但不在当前目录的已知家族用内置名显示，未知 ID 仍显示原始 ID', async () => {
     vi.setSystemTime(NOW)
-    // ACP 模式：退役表家族名用带档位后缀的 ACP 键验证（家族键本身已由退役表补行占据）。
+    // 只给「已配置但不在目录」的退役家族补行用内置名；未退役家族不在内置名表里。
     const service = transport(document({ modelOverrides: {
       'gemini-3.8-flash-medium': { effort: 'high' },
-      'antigravity-orchestrator': { target: 'gemini-4-hydrogen' },
       'gemini-4-neon': { enabled: false },
       'claude-sonnet-5-5-high': { effort: 'low' },
       'unknown-model': { effort: 'low' },
     } }))
     const { renderer } = await mount(service.remote, controlWith())
     expect(modelControl(renderer, 'enabled', 'gemini-3.8-flash-medium').props['aria-label']).toBe('Gemini 3.8 Flash')
-    expect(modelControl(renderer, 'enabled', 'antigravity-orchestrator').props['aria-label']).toBe('Orchestrator（插件编排）')
     expect(modelControl(renderer, 'enabled', 'gemini-4-neon').props['aria-label']).toBe('Gemini 4 Neon')
-    expect(modelControl(renderer, 'enabled', 'claude-sonnet-5-5-high').props['aria-label']).toBe('Claude Sonnet 5.5')
+    expect(modelControl(renderer, 'enabled', 'claude-sonnet-5-5-high').props['aria-label']).toBe('claude-sonnet-5-5-high')
     expect(modelControl(renderer, 'enabled', 'unknown-model').props['aria-label']).toBe('unknown-model')
   })
 
-  it('ACP 模式不补代理链路的已配置 ID，配置键随保存原样保留', async () => {
+  it('专属路由的已配置 ID 不补进本卡片列表，配置键随保存原样保留', async () => {
     vi.setSystemTime(NOW)
-    // 代理目录键带 antigravity- 前缀，ACP 目录键是裸 ID：切到 ACP 后这些键不再混进列表。
+    // aistudio- / vertex-ai- 前缀的键各有专属模型表，不进本卡片的编辑器。
     const service = transport(document({ modelOverrides: {
-      'antigravity-gemini-3.8-flash': { enabled: true },
-      'antigravity-gemini-4-hydrogen': { effort: 'high' },
+      'aistudio-gemini-3.8-flash': { enabled: true },
+      'vertex-ai-gemini-4-hydrogen': { effort: 'high' },
       'gemini-4-neon': { enabled: false },
     } }))
     const { renderer } = await mount(service.remote, controlWith())
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-antigravity-gemini-3.8-flash' })).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-antigravity-gemini-4-hydrogen' })).toHaveLength(0)
+    // AI Studio 页签常驻挂载：它自己的模型表会给 aistudio- 键补行；本卡片（模型页）不补。
+    const modelsPage = renderer.root.findByProps({ id: button(renderer, '模型').props['aria-controls'] })
+    expect(modelsPage.findAllByProps({ name: 'model-enabled-aistudio-gemini-3.8-flash' })).toHaveLength(0)
+    expect(modelsPage.findAllByProps({ name: 'model-enabled-vertex-ai-gemini-4-hydrogen' })).toHaveLength(0)
     expect(modelControl(renderer, 'enabled', 'gemini-4-neon').props['aria-label']).toBe('Gemini 4 Neon')
     expect(renderedText(renderer)).not.toContain('项未保存')
-    // 不补行不等于删除：保存其它改动时，代理链路的键随整份 modelOverrides 原样提交。
+    // 不补行不等于删除：保存其它改动时，专属路由的键随整份 modelOverrides 原样提交。
     await act(async () => { modelControl(renderer, 'enabled', 'gemini-4-neon').props.onChange({ target: { checked: true } }) })
     await act(async () => { await button(renderer, '保存').props.onClick() })
     expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
       { op: 'set', path: ['modelOverrides'], value: {
-        'antigravity-gemini-3.8-flash': { enabled: true },
-        'antigravity-gemini-4-hydrogen': { effort: 'high' },
+        'aistudio-gemini-3.8-flash': { enabled: true },
+        'vertex-ai-gemini-4-hydrogen': { effort: 'high' },
       } },
     ], expect.anything())
-  })
-
-  it('代理模式不补 ACP 链路的已配置 ID，编排合成条目两条链路同名', async () => {
-    vi.setSystemTime(NOW)
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'idle', message: 'ready', generationMode: { requested: 'proxy', active: 'proxy', proxyRouterReady: true } }
-      : { status: 'ok', models: [] })
-    const service = transport(document({ proxyMode: true, modelOverrides: {
-      'gemini-4-neon': { effort: 'high' },
-      'claude-sonnet-5-5': { enabled: false },
-      'antigravity-gemini-4-hydrogen': { effort: 'low' },
-      'antigravity-orchestrator': { target: 'x' },
-    } }))
-    const { renderer } = await mount(service.remote, control)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-gemini-4-neon' })).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ name: 'model-enabled-claude-sonnet-5-5' })).toHaveLength(0)
-    expect(modelControl(renderer, 'enabled', 'antigravity-gemini-4-hydrogen').props['aria-label']).toBe('Gemini 4 Hydrogen')
-    expect(modelControl(renderer, 'enabled', 'antigravity-orchestrator').props['aria-label']).toBe('Orchestrator（插件编排）')
   })
 
   it('模型可搜索并按启停筛选，折叠的高级映射仍可编辑', async () => {
@@ -1289,26 +1043,29 @@ describe('settings card with real React state and effects', () => {
     expect(modelControl(renderer, 'enabled', 'fresh-model')).toBeDefined()
   })
 
-  it('生成模式切换时旧手动目录请求不能阻塞或覆盖新目录', async () => {
+  it('后台目录更新到达时，手动拉取中的等待状态与失败原因不被覆盖', async () => {
     const service = transport()
-    const old = deferred<unknown>()
-    let proxy = false
+    const pending = deferred<unknown>()
+    let revision = 1
+    let fail = true
     const control = vi.fn(async (method: string, request?: { force?: boolean }) => {
-      if (method === 'account') return { state: 'idle', generationMode: { requested: proxy ? 'proxy' : 'acp', proxyRouterReady: proxy } }
-      if (proxy) return { status: 'ok', models: [{ id: 'antigravity-gemini-4-new', name: 'New proxy model' }] }
-      if (request?.force) return old.promise
-      return { status: 'ok', models: [{ id: 'gemini-4-old', name: 'Old ACP model' }] }
+      if (method === 'account') return { state: 'idle', runtime: { modelCatalogRevision: revision } }
+      if (request?.force) return fail ? pending.promise : { status: 'ok', models: [{ id: 'gemini-4-new', name: 'New model' }] }
+      return { status: 'ok', models: [{ id: 'gemini-4-old', name: 'Old model' }] }
     })
     const { renderer, intervals } = await mount(service.remote, control)
     await act(async () => { button(renderer, '模型').props.onClick() })
     await act(async () => { void button(renderer, '刷新模型目录').props.onClick() })
     expect(renderedText(renderer)).toContain('正在拉取模型目录')
-    proxy = true
+    const calls = control.mock.calls.filter(([method]) => method === 'models').length
+    revision = 2
     await act(async () => { for (const timer of intervals.values()) if (timer.delay === 2000) timer.callback() })
-    expect(renderedText(renderer)).toContain('New proxy model')
-    await act(async () => { old.resolve({ status: 'ok', models: [{ id: 'gemini-4-old', name: 'Late ACP model' }] }) })
-    expect(renderedText(renderer)).toContain('New proxy model')
-    expect(renderedText(renderer)).not.toContain('Late ACP model')
+    // 后台目录通知不打断手动拉取：既不重复请求，也不覆盖等待状态。
+    expect(control.mock.calls.filter(([method]) => method === 'models')).toHaveLength(calls)
+    expect(renderedText(renderer)).toContain('正在拉取模型目录')
+    fail = false
+    await act(async () => { pending.resolve({ status: 'ok', models: [{ id: 'gemini-4-new', name: 'New model' }] }) })
+    expect(renderedText(renderer)).toContain('New model')
   })
 
   it('设置加载与保存不等待独立 provider 注册查询', async () => {
@@ -1677,195 +1434,10 @@ describe('settings card with real React state and effects', () => {
     expect(modelControl(renderer, 'enabled', 'new-model')).toBeDefined()
   })
 
-  it('shows session switches and submits timers as numbers, preserving zero', async () => {
-    const service = transport()
-    const { renderer } = await mount(service.remote)
-    expect(renderer.root.findByProps({ name: 'reuseSessions' }).props.checked).toBe(true)
-    expect(renderer.root.findByProps({ name: 'resumeSessions' }).props.checked).toBe(false)
-    expect(renderer.root.findByProps({ name: 'keepProcessAfterCancel' }).props.checked).toBe(false)
-    expect(renderer.root.findByProps({ name: 'cancelGraceMs' }).props.value).toBe(30000)
-    expect(renderer.root.findByProps({ name: 'idleRecycleMs' }).props.value).toBe(300000)
-    await act(async () => {
-      renderer.root.findByProps({ name: 'keepProcessAfterCancel' }).props.onChange({ target: { checked: true } })
-      renderer.root.findByProps({ name: 'cancelGraceMs' }).props.onChange({ target: { value: '12000' } })
-      renderer.root.findByProps({ name: 'idleRecycleMs' }).props.onChange({ target: { value: '0' } })
-    })
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [
-      { op: 'set', path: ['keepProcessAfterCancel'], value: true },
-      { op: 'set', path: ['cancelGraceMs'], value: 12000 },
-      { op: 'set', path: ['idleRecycleMs'], value: 0 },
-    ], 1)
-  })
 
-  for (const invalid of ['', '-1', '0.5', '60001', 'NaN']) {
-    it(`rejects invalid cancel grace ${JSON.stringify(invalid)} without losing the draft`, async () => {
-      const service = transport()
-      const { renderer } = await mount(service.remote)
-      await act(async () => { renderer.root.findByProps({ name: 'cancelGraceMs' }).props.onChange({ target: { value: invalid } }) })
-      await act(async () => { await button(renderer, '保存').props.onClick() })
-      expect(service.mutate).not.toHaveBeenCalled()
-      expect(renderedText(renderer)).toContain('必须是 0–60000 的整数')
-      expect(button(renderer, '保存').props.disabled).toBe(false)
-    })
-  }
 
-  it('displays pool pressure and clears subscriptions and polling on unmount', async () => {
-    const service = transport()
-    const control = vi.fn(async (method: string) => method === 'account'
-      ? { state: 'connected', message: 'ready', runtime: { phase: 'prompt', queue: { active: 2, parked: 1, waiting: 3, workers: 2, capacity: 2 } } }
-      : { status: 'ok', models: [] })
-    const { renderer, intervals } = await mount(service.remote, control)
-    expect(renderedText(renderer)).toContain('运行 2 · 等待工具 1 · 排队 3')
-    expect(button(renderer, '连接 / 登录 ACP').props.disabled).toBe(true)
-    expect(button(renderer, '立即预热').props.disabled).toBe(true)
-    const before = service.describe.mock.calls.length
-    await act(async () => { renderer.unmount() })
-    expect(intervals.size).toBe(0)
-    service.notify()
-    expect(service.describe.mock.calls.length).toBe(before)
-  })
 
-  it('编排分组渲染 7 个可编辑控件，Executor 可在 Hydrogen / Sonnet 间选择，作为单个顶层对象字段提交且保留 plannerTimeoutMs', async () => {
-    const service = transport(document({ orchestrator: { plannerTimeoutMs: 20000, executorModel: 'legacy-executor' } }))
-    const { renderer } = await mount(service.remote)
-    expect(fieldInput(renderer, 'orchestratorEnabled').props.checked).toBe(true)
-    const plannerSelect = fieldInput(renderer, 'orchestratorPlannerModel')
-    expect(plannerSelect.type).toBe('select')
-    expect(plannerSelect.props.value).toBe('claude-opus-5-5')
-    expect(plannerSelect.findAllByType('option').map((opt) => opt.props.value)).toEqual([
-      'gemini-4-neon',
-      'gemini-4-argon',
-      'claude-opus-5-5',
-    ])
-    expect(fieldInput(renderer, 'orchestratorPlannerEffort').props.value).toBe('medium')
-    // 非法 executorModel 回落默认 Hydrogen。
-    const executorSelect = fieldInput(renderer, 'orchestratorExecutorModel')
-    expect(executorSelect.type).toBe('select')
-    expect(executorSelect.props.value).toBe('gemini-4-hydrogen')
-    expect(executorSelect.findAllByType('option').map((opt) => opt.props.value)).toEqual([
-      'gemini-4-hydrogen',
-      'claude-sonnet-5-5',
-    ])
-    expect(fieldInput(renderer, 'orchestratorExecutorEffort').props.value).toBe('medium')
-    expect(fieldInput(renderer, 'orchestratorMaxPlans').props.value).toBe(2)
-    expect(fieldInput(renderer, 'orchestratorShowPlan').props.checked).toBe(false)
-    expect(button(renderer, '保存').props.disabled).toBe(true)
 
-    await act(async () => {
-      fieldInput(renderer, 'orchestratorEnabled').props.onChange({ target: { checked: false } })
-      fieldInput(renderer, 'orchestratorPlannerModel').props.onChange({ target: { value: 'gemini-4-neon' } })
-      fieldInput(renderer, 'orchestratorPlannerEffort').props.onChange({ target: { value: 'low' } })
-      fieldInput(renderer, 'orchestratorExecutorModel').props.onChange({ target: { value: 'claude-sonnet-5-5' } })
-      fieldInput(renderer, 'orchestratorExecutorEffort').props.onChange({ target: { value: 'high' } })
-      fieldInput(renderer, 'orchestratorMaxPlans').props.onChange({ target: { value: '4' } })
-      fieldInput(renderer, 'orchestratorShowPlan').props.onChange({ target: { checked: true } })
-    })
 
-    // 7 个控件归属同一个顶层 orchestrator 字段，只计 1 项未保存。
-    expect(renderedText(renderer)).toContain('1 项未保存')
-    expect(button(renderer, '保存').props.disabled).toBe(false)
-    await act(async () => { await button(renderer, '保存').props.onClick() })
-    expect(service.mutate).toHaveBeenCalledWith('llm-antigravity-acp', [{
-      op: 'set',
-      path: ['orchestrator'],
-      value: {
-        enabled: false,
-        plannerModel: 'gemini-4-neon',
-        plannerEffort: 'low',
-        executorModel: 'claude-sonnet-5-5',
-        executorEffort: 'high',
-        maxPlansPerTurn: 4,
-         plannerTimeoutMs: 20000,
-        showPlan: true,
-      },
-    }], 1)
-  })
 
-  it('编排设置按规范化比较，键序差异、非法 executorModel 或写回默认值不误判为未保存', async () => {
-    const service = transport(document({
-      orchestrator: {
-        showPlan: false,
-        maxPlansPerTurn: 2,
-        executorEffort: 'medium',
-        executorModel: 'gemini-4-hydrogen',
-        plannerEffort: 'medium',
-        plannerModel: 'claude-opus-5-5',
-        enabled: true,
-      },
-    }))
-    const { renderer } = await mount(service.remote)
-    expect(button(renderer, '保存').props.disabled).toBe(true)
-    expect(renderedText(renderer)).not.toContain('项未保存')
-
-    await act(async () => {
-      fieldInput(renderer, 'orchestratorShowPlan').props.onChange({ target: { checked: true } })
-    })
-    expect(button(renderer, '保存').props.disabled).toBe(false)
-
-    // 改回默认值后应恢复干净状态。
-    await act(async () => {
-      fieldInput(renderer, 'orchestratorShowPlan').props.onChange({ target: { checked: false } })
-    })
-    expect(button(renderer, '保存').props.disabled).toBe(true)
-    expect(renderedText(renderer)).not.toContain('项未保存')
-
-    // 外部以不同键序写回等价默认值、非法 plannerModel 或非法 executorModel，均保持干净并回落默认。
-    await act(async () => {
-      service.change(document({
-        orchestrator: { enabled: true, plannerModel: 'unknown-planner', executorModel: 'other-executor', showPlan: false },
-      }, 2))
-    })
-    expect(fieldInput(renderer, 'orchestratorPlannerModel').props.value).toBe('claude-opus-5-5')
-    expect(fieldInput(renderer, 'orchestratorExecutorModel').props.value).toBe('gemini-4-hydrogen')
-    expect(button(renderer, '保存').props.disabled).toBe(true)
-  })
-
-  it('编排设置支持外部更新冲突提示与撤销，且在代理模式下同样可编辑', async () => {
-    const service = transport(document({
-      proxyMode: true,
-      proxyUrl: 'http://old:7890',
-      orchestrator: { plannerEffort: 'low', maxPlansPerTurn: 2 },
-    }))
-    const { renderer } = await mount(service.remote)
-    await act(async () => {
-      fieldInput(renderer, 'orchestratorShowPlan').props.onChange({ target: { checked: true } })
-    })
-    await act(async () => {
-      service.change(document({
-        proxyMode: true,
-        proxyUrl: 'http://new:7890',
-        orchestrator: { plannerModel: 'gemini-4-argon', plannerEffort: 'high', maxPlansPerTurn: 3 },
-      }, 2))
-    })
-    expect(fieldInput(renderer, 'orchestratorShowPlan').props.checked).toBe(true)
-    expect(fieldInput(renderer, 'orchestratorMaxPlans').props.value).toBe(2)
-    expect(fieldInput(renderer, 'proxyUrl').props.value).toBe('http://new:7890')
-    expect(renderedText(renderer)).toContain('已保留你的输入')
-    expect(renderedText(renderer)).toContain('编排（Orchestrator）')
-    expect(renderedText(renderer)).toContain('1 项未保存')
-
-    await act(async () => { button(renderer, '撤销').props.onClick() })
-    expect(fieldInput(renderer, 'orchestratorShowPlan').props.checked).toBe(false)
-    expect(fieldInput(renderer, 'orchestratorPlannerModel').props.value).toBe('gemini-4-argon')
-    expect(fieldInput(renderer, 'orchestratorPlannerEffort').props.value).toBe('high')
-    expect(fieldInput(renderer, 'orchestratorMaxPlans').props.value).toBe(3)
-    expect(button(renderer, '保存').props.disabled).toBe(true)
-    expect(renderedText(renderer)).not.toContain('已保留你的输入')
-  })
-
-  for (const invalid of ['', '0', '5', '1.5', 'NaN']) {
-    it(`编排最大规划次数拒绝非法值 ${JSON.stringify(invalid)} 且保留草稿`, async () => {
-      const service = transport(document())
-      const { renderer } = await mount(service.remote)
-      await act(async () => {
-        fieldInput(renderer, 'orchestratorMaxPlans').props.onChange({ target: { value: invalid } })
-      })
-      expect(button(renderer, '保存').props.disabled).toBe(false)
-      await act(async () => { await button(renderer, '保存').props.onClick() })
-      expect(service.mutate).not.toHaveBeenCalled()
-      expect(renderedText(renderer)).toContain('必须是 1–4 的整数')
-      expect(button(renderer, '保存').props.disabled).toBe(false)
-    })
-  }
 })

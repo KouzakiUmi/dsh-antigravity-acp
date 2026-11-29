@@ -4,7 +4,20 @@
 
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-antigravity-acp/commits/main/)。
 
+## 0.2.0 · 2026-11-29
+
+- **移除 ACP 与代理模式**：不再包含官方 `agy` 进程管理、私有 loopback MCP 工具桥、OAuth 反代直连与 agy 线身份传输。删除的配置字段：`acpEnabled`、`proxyMode`、`autoWarmup`、`binaryPath`、`autoDownload`、`acpVersion`、`extraArgs`、`agyCliPath`、`requestTimeoutMs`、`handshakeTimeoutMs`、`authTimeoutMs`、`promptTimeoutMs`、`promptByteBudget`、`toolCatalogByteBudget`、`bridgeParkSettleMs`、`maxConcurrentSessions`、`queueTimeoutMs`、`reuseSessions`、`resumeSessions`、`keepProcessAfterCancel`、`cancelGraceMs`、`idleRecycleMs`、`cliQuotaEnabled`。旧配置里残留这些键会被忽略，不报错也不出现在设置页。移除原因是 Google 现行政策把消费级账号经第三方客户端或反代调用 Antigravity / agy 列为违规（2026-11 起出现 `403 TOS_VIOLATION` 与账号停用），来源见 README 顶部说明。
+- **Host 行只投影设置总线**：`llm-antigravity-acp` 不再注册生成路由、不 spawn 任何进程、不持有登录态，只把即时配置投影成 `antigravityAistudioSettings` / `antigravityVertexSettings` 两条设置总线。生成路由由 `aistudio` / `vertex-ai` / `colab` 三个组件行各自注册。
+- **Vertex AI：生成请求补 `x-goog-user-project` 头**：生成与目录请求都带上项目头，避免在共享项目 / 多项目场景下把配额算到错误项目上。
+- **Vertex AI：新增 `vertexServiceAccountKey`**：可直接填服务账号密钥文件路径（JSON）。留空走原 ADC 查找链（`GOOGLE_APPLICATION_CREDENTIALS` → gcloud 默认 `application_default_credentials.json` → `gcloud auth application-default print-access-token`）；填写后只使用该密钥，缺失、不可解析或换发失败直接报 AUTH 可读错误，不静默退回 ADC 或 gcloud。路径只存字符串，密钥内容不进设置 / 日志，token 只留内存。
+- **删除编排与附属功能**：`orchestrator`（`antigravity-orchestrator` 合成条目、planner → executor 两段式生成）与 `features`（`image-gen` 的 `agy_image_generate` 工具、规格 / 实现注册表）整体移除，`src/orchestrator/` 与 `src/features/` 不再存在。
+- **删除额度药丸与额度取数**：对话输入框旁的额度药丸、设置页「额度」页、`agyQuota` 的套餐额度与 AI Credits 取数全部移除；两条 API 路由的用量只保留 AI Studio 的本地内存计量（生成尝试、上游输入 token、最近限流）。
+- **保留**：`modelOverrides`（含 `aistudio-` / `vertex-ai-` 前缀键）、`proxyUrl` / `proxyBypass`（两条 HTTP 路由出网仍用）、Colab 组件行与其 `executable` / `session` 配置。
+- **验证**：`npm run typecheck` 与 `npm run build` 通过；`npx vitest run` 为 25 文件 / 405 项，369 项通过、36 项失败，失败全部在 `tests/client-interaction.test.ts` 里仍针对已移除功能的旧用例（额度药丸、`proxyMode`、ACP / 代理切换、编排分组），清理属于 `tests/` 的后续改动。模块结构：`src/` 下只剩 `adapter/`、`aistudio/`、`client-i18n/`、`colab/`、`runtime/`、`vertex/`、`proxy/`，其中 `proxy/` 只剩 `gemini-stream` / `gemini-parts` / `transport`。真实 Vertex AI 生成与桌面 GUI 待实机验收。
+
 ## 0.1.58 · 2026-11-29
+
+- **本机兼容（Core `0.2.2-rc.1`）**：五个 `dsh-*` peer 沿用 0.1.57 的放宽写法 `>=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0`，`tests/manifest-compat.test.ts` 边界锁定通过；编译产物对宿主模块的值导入与 rc.1 逐符号核对无缺失，打包 303 文件装入本机 Web Profile（替代 0.1.57）。注意行为变化：本版起 `acpEnabled` 默认关闭，`proxyMode` 亦默认关闭——两条 agy 线生成路由同时关闭时插件只保留 AI Studio / Vertex AI。
 
 - **运行模式**：新增 `acpEnabled`（默认关闭）。ACP 与代理都关闭时不注册 ACP 与代理路由，只保留 AI Studio / Vertex AI 两条 API 路由；设置页常驻说明与首次开启确认同时提示 Google 现行政策对消费级账号的限制。ACP 与代理模式计划在后续版本移除。
 - **Vertex AI**：模型目录按所选位置裁剪——`global` 提供全部、`us` / `eu` 提供 Flash 线加 Gemini 4、单个区域只提供 2.5 线，避免选中该区域不提供的型号；403 区分「需要合格付费账单账号」与 `aiplatform.endpoints.predict` 权限不足，分别给出对应处理；ADC 新增凭据文件直读（`authorized_user` 与 `service_account` 密钥），gcloud CLI 仍作为回退。
