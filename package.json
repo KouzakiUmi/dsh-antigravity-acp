@@ -1,6 +1,6 @@
 {
   "name": "dsh-google-one",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Google One: AI Studio, Vertex AI, and optional Colab tools for DeepSeek Harness.",
   "displayName": "Google One",
   "keywords": [
