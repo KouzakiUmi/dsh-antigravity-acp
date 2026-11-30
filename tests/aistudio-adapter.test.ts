@@ -434,3 +434,40 @@ describe('AI Studio 模型目录', () => {
     await expect(adapter.resolveModel(AISTUDIO_PROVIDER_ID, 'aistudio-ghost')).rejects.toMatchObject({ code: 'INVALID_MODEL' })
   })
 })
+
+describe('AI Studio 老模型的思考档位', () => {
+  it('2.5 线把档位映射成 thinkingBudget，不发 thinkingLevel', async () => {
+    const models = [
+      { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] },
+    ]
+    const overrides: Record<string, ModelOverride> = {
+      'aistudio-gemini-2.5-flash': { enabled: true, reasoningEffort: 'high' },
+      'aistudio-gemini-2.5-pro': { enabled: true, reasoningEffort: 'minimal' },
+    }
+    const { adapter, calls } = makeAdapter({ models, readSettings: () => ({ modelOverrides: overrides }) })
+    const rows = await adapter.discoverModels()
+    expect(rows.find(row => row.id === 'aistudio-gemini-2.5-flash')?.compat).toMatchObject({
+      reasoningEfforts: ['minimal', 'medium', 'high'], thinking: 'budget',
+      thinkingBudgets: { minimal: 512, medium: 8192, high: 24576 },
+    })
+    expect(rows.find(row => row.id === 'aistudio-gemini-2.5-pro')?.compat).toMatchObject({
+      thinkingBudgets: { minimal: 128, medium: 8192, high: 32768 },
+    })
+    await collect(adapter.stream(options))
+    await collect(adapter.stream({ ...options, model: 'aistudio-gemini-2.5-pro' }))
+    const configs = calls.filter(call => call.url.includes(':streamGenerateContent'))
+      .map(call => JSON.parse(String(call.init?.body)).generationConfig)
+    expect(configs).toEqual([
+      { thinkingConfig: { thinkingBudget: 24576, includeThoughts: true } },
+      { thinkingConfig: { thinkingBudget: 128, includeThoughts: true } },
+    ])
+  })
+
+  it('2.5 未选档位时不带 thinkingConfig，保持上游默认', async () => {
+    const { adapter, calls } = makeAdapter({ readSettings: () => ({ modelOverrides: { [model]: { enabled: true } } }) })
+    await collect(adapter.stream(options))
+    const generation = calls.find(call => call.url.includes(':streamGenerateContent'))
+    expect(JSON.parse(String(generation?.init?.body)).generationConfig).toBeUndefined()
+  })
+})

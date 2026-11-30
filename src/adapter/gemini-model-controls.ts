@@ -4,7 +4,7 @@ import type { AdapterRequestOptions } from './request-options.js'
 import type { ModelCapacity, ModelSetting } from './model-settings.js'
 import { llmError } from '../runtime/llm-error.js'
 import { geminiControlSpec } from './gemini-control-policy.js'
-import type { GeminiLevel as Level } from './gemini-control-policy.js'
+import type { GeminiLevel as Level, GeminiThinking } from './gemini-control-policy.js'
 
 const labels: Record<Level, string> = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High' }
 
@@ -18,6 +18,10 @@ export interface GeminiModelCompat {
   readonly maxStopSequences: 5
   readonly reasoningEfforts: readonly Level[]
   readonly upstreamReasoningEffort?: Level
+  /** 思考参数语义；缺省表示 `thinkingLevel`（3.x 及以后）。 */
+  readonly thinking?: GeminiThinking
+  /** 档位 → thinkingBudget；仅 `thinking` 为 `budget` 时存在。 */
+  readonly thinkingBudgets?: Readonly<Partial<Record<Level, number>>>
   readonly protocolMaxOutputTokens?: number
   readonly upstreamContextWindow?: number
 }
@@ -44,6 +48,7 @@ export function resolveGeminiControls(wireModel: string, setting: ModelSetting, 
     protocol: 'google-generate-content', wireModel, inputModalities: ['text'], tools: true, temperature: spec.temperature,
     stopSequences: true, maxStopSequences: 5, reasoningEfforts: spec.efforts,
     ...(spec.defaultEffort === undefined ? {} : { upstreamReasoningEffort: spec.defaultEffort }),
+    ...(spec.thinking === 'budget' && spec.budgets !== undefined ? { thinking: 'budget' as const, thinkingBudgets: spec.budgets } : {}),
     ...(protocolMaxOutputTokens === undefined ? {} : { protocolMaxOutputTokens }),
     ...(upstreamContextWindow === undefined ? {} : { upstreamContextWindow }),
   }
@@ -83,7 +88,13 @@ export function geminiGenerationConfig(options: AdapterRequestOptions, controls:
   const effort = options.reasoningEffort ?? reasoning?.defaultEffort
   if (effort !== undefined) {
     if (!compat.reasoningEfforts.some(level => level === effort)) throw llmError(`${label} 不支持所选思考档位`, 'UNSUPPORTED_REASONING_EFFORT')
-    config.thinkingConfig = { thinkingLevel: String(effort).toUpperCase(), includeThoughts: true }
+    if (compat.thinking === 'budget') {
+      const budget = compat.thinkingBudgets?.[effort as Level]
+      if (budget === undefined) throw llmError(`${label} 不支持所选思考档位`, 'UNSUPPORTED_REASONING_EFFORT')
+      config.thinkingConfig = { thinkingBudget: budget, includeThoughts: true }
+    } else {
+      config.thinkingConfig = { thinkingLevel: String(effort).toUpperCase(), includeThoughts: true }
+    }
   }
   return config
 }

@@ -20,7 +20,7 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 
 | 字段 | 默认值 | 作用与限制 |
 |---|---|---|
-| `modelOverrides` | `{}` | 按模型 ID 设置：`enabled` 决定是否出现在选择器，不填则使用所在路由的默认规则；`effort` 是默认思考档位，`name` 覆盖显示名，`target` 指定上游模型 ID；`contextWindow` / `maxTokens` / `temperature` / `stop` / `reasoningEffort` 是标准 Gemini 请求的逐模型默认值。只作用于目录已有条目。AI Studio 与 Vertex AI 默认只开 Gemini 4 系，其余默认关可显式设为 `true`；已过官方下线日的 Antigravity 家族从设置列表移除，残留键随保存清理。 |
+| `modelOverrides` | `{}` | 按模型 ID 设置：`enabled` 决定是否出现在选择器，不填则使用所在路由的默认规则；`effort` 是默认思考档位，`name` 覆盖显示名，`target` 指定上游模型 ID；`contextWindow` / `maxTokens` / `temperature` / `stop` / `reasoningEffort` 是标准 Gemini 请求的逐模型默认值。`reasoningEffort` 按映射型号发送：2.5 线映射为整数 `thinkingBudget`，3.x 及以后发送 `thinkingLevel`，未设置时不带思考字段。只作用于目录已有条目。AI Studio 与 Vertex AI 默认只开 Gemini 4 系，其余默认关可显式设为 `true`；已过官方下线日的 Antigravity 家族从设置列表移除，残留键随保存清理。 |
 | `proxyUrl` | 未设置 | 显式出网代理；留空继承 Host 代理环境，Host 也未配置才直连。AI Studio 与 Vertex AI 两条 HTTP 路由出网都使用它。支持 HTTP / HTTPS CONNECT 与 SOCKS5（`socks5h` 等价 `socks5`），不支持 SOCKS4。 |
 | `proxyBypass` | 未设置 | 兼容既有配置的逗号分隔排除列表，支持域名匹配，不支持 CIDR；始终合并 localhost、127.0.0.1、::1。设置页不提供此控制项。 |
 | `aistudioEnabled` | `false` | AI Studio 独立 provider 开关（保存即注册 / 注销 `aistudio` 路由）。开启后用 Gemini API key 直连 `generativelanguage.googleapis.com/v1beta`。模型目录实时发现（`GET /v1beta/models`，过滤支持 `generateContent` 的文本模型并排除音乐 / TTS / 图像 / 视频等非聊天模态），目录键带 `aistudio-` 前缀；默认仅 Gemini 4 系开启、其余默认关可显式启用，模型表启用项置顶。key 未配置时即使开关打开也不注册可用模型（报 AUTH 可读态）。支持文本流式、工具调用、多轮 history、思考块；图片 / 视频未接入。 |

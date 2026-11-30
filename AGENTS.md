@@ -87,8 +87,8 @@ npm 包名 `dsh-google-one`、provider ID `antigravity-acp` / `antigravity-proxy
 - Vertex 位置与模型的关系由 [`location-models.ts`](src/vertex/location-models.ts) 单点定义（`global` 全量、`us` / `eu` 为 Flash 线加 Gemini 4、单区域仅 2.5 线，上游实测快照，因为 Vertex 没有按位置列出模型的接口）：目录发现按所选位置过滤候选，选择器按同一张表过滤已配置项，`resolveModel` 仍接受手填 ID。
 - Vertex 鉴权在 [`adc.ts`](src/vertex/adc.ts) 内按 Google 库的顺序取凭据：`GOOGLE_APPLICATION_CREDENTIALS` 或 gcloud 默认文件（`authorized_user` 换 refresh token、`service_account` 签 JWT 换断言），文件缺失或不可用时才回退 `gcloud auth application-default print-access-token`；token 只留在内存，不进日志。
 - Vertex 403 由 [`adapter.ts`](src/vertex/adapter.ts) 的 `readForbiddenGate` 分类：`eligible paid billing account` 报「需要合格付费账单账号」，`aiplatform.endpoints.predict` 报「缺少 `roles/aiplatform.user`」，其余 403 保持通用文案；上游原话不进入错误消息。
-- 生成路由默认全关：`proxyMode` 与新增的 `acpEnabled` 都为假时，`src/index.ts` 的 `syncModeRoutes` 把 ACP 注册替换为空集，代理行也不注册，插件只保留 AI Studio / Vertex AI。Google 现行政策把消费级账号经第三方客户端或反代调用 Antigravity / agy 列为违规（2026-11 起出现 `403 TOS_VIOLATION` 与账号停用），ACP 与代理模式计划在后续版本移除；设置页常驻说明与首次开启确认同时提示，文案只写事实与建议，不写免责套话。
+- ACP 与代理模式已于 0.1.0 整体移除（`acpEnabled` / `proxyMode` 等键不再被读取，残留在旧配置里会被忽略），插件只保留 AI Studio 与 Vertex AI 两条标准 API 路由。移除原因是 Google 现行政策把消费级账号经第三方客户端或反代调用 Antigravity / agy 列为违规（2026-11 起出现 `403 TOS_VIOLATION` 与账号停用），来源见 README 顶部说明；`src/index.ts` 不再有 `syncModeRoutes` 的互斥仲裁。
 - AI Studio 本地计量只在 [Host 内存](src/aistudio/usage.ts) 保留，每个真实凭据隔离。网络边界为交给 HTTP 客户端的生成尝试，token 来自上游响应；`agyAistudio.usage` 读取本地快照。
 - Colab 由 `dsh-google-one/colab` 导出，patch 行 `google-one-colab` 声明 `disabled: true`。`executable` / `session` 只属于该组件行的普通配置。一次性 DSH 审批先于 Notebook 读取和 CLI 调用；固定参数锁定已配置的命名会话。Notebook 临时副本、附件与本地过程退出分别处理。
-- 模式切换使排队、已准备但未派发的 ACP 请求与预读失效；已开始的 prompt 不因切换被主动打断。代理编排与生成重试绑定对应账户，编排没有会话 ID 时不保存计划。额度刷新用单调作用域代际拒绝往返切换前的结果。
+- AI Studio 与 Vertex AI 两条路由并存，开关保存即注册 / 注销，不打断已开始的 prompt；目录与额度按当前配置隔离，刷新用单调作用域代际拒绝往返切换前的结果。
 - 待验收：Vertex AI 已授权项目生成与真实桌面 GUI；Colab 真实账号余额、审批交互与命名运行时执行。

@@ -263,6 +263,20 @@ describe('Vertex AI standard Gemini stream', () => {
     await expect(collect(prepared.stream({ ...prompt, maxTokens: 65_537 }))).rejects.toMatchObject({ code: 'INVALID_ARGS' })
     expect(token).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled()
   })
+
+  it('advertises 3.x thinking levels on Vertex and sends the standard level', async () => {
+    const { adapter, state, fetch } = fixture()
+    state.models = ['gemini-3.8-flash']
+    // Vertex 的非 Gemini 4 行默认关闭，显式启用后才进选择器。
+    state.overrides = { 'vertex-ai-gemini-3.8-flash': { enabled: true } }
+    const [row] = await adapter.listModels(provider)
+    expect(row).toMatchObject({ id: 'gemini-3.8-flash',
+      compat: { reasoningEfforts: ['low', 'medium', 'high'], upstreamReasoningEffort: 'medium' } })
+    const prepared = await adapter.prepareCall(provider, 'vertex-ai-gemini-3.8-flash')
+    expect(prepared.model.reasoning).toMatchObject({ defaultEffort: 'medium' })
+    await collect(prepared.stream({ ...prompt, model: 'vertex-ai-gemini-3.8-flash' }))
+    expect(sentConfig(fetch)).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM', includeThoughts: true } })
+  })
 })
 
 function sentConfig(fetch: ReturnType<typeof fixture>['fetch']): unknown {

@@ -95,7 +95,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 
 | 请求项 | 行为 |
 |---|---|
-| `reasoningEffort` | 标准 Gemini 思考档位路由键，不是采样参数；按型号能力收敛（Gemini 4 Hydrogen / Neon 在 Vertex 为 `low/medium/high`，AI Studio 另有 `xhigh`；Argon 为 `low/medium/high`）。不支持的档位报 `UNSUPPORTED_REASONING_EFFORT`。 |
+| `reasoningEffort` | 标准 Gemini 思考档位路由键，不是采样参数；按型号能力收敛：Gemini 4 Hydrogen / Neon 在 Vertex 为 `low/medium/high`，AI Studio 另有 `xhigh`；Argon 为 `low/medium/high`；3.x 两条路由共用 `low/medium/high` 或 `minimal/low/medium/high`；2.5 线为 `minimal/medium/high`，映射为 `thinkingBudget`（Pro 128 / 8192 / 32768，Flash 与 Flash-Lite 512 / 8192 / 24576），3.x 及以后发送 `thinkingLevel`。不支持的档位报 `UNSUPPORTED_REASONING_EFFORT`。 |
 | `maxTokens` | 映射为 `generationConfig.maxOutputTokens`，越界收敛到 1–1,000,000。 |
 | `temperature` | 映射为 `generationConfig.temperature`（0–2）；能力表标注不支持自定义温度的型号不发送该字段。 |
 | `stop` | 映射为 `generationConfig.stopSequences`，最多 5 条、每条截断到 256 字符。 |
@@ -126,7 +126,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 | AI Studio `INVALID_REPLAY_STATE` | 当前工具历史缺少 Google 思考签名，重试原请求无法补回。 | 重新发起一轮或新会话；插件不伪造入站签名。 |
 | 没有逐次计费 token | 上游只返回 `usageMetadata`，宿主拿不到本次会话的累计费用。 | 不估算、不伪造计费数字；用量以 Google Cloud 侧账单为准。 |
 | 模型可用性随 key / 项目而异 | 目录会列出对当前 key 或项目不可生成的模型（如 `gemini-2.5-flash` 对新用户停用，生成返回 404 并推荐可用型号）。 | 选择这类模型时 adapter 报可读的 404 上游原话；插件不做逐模型探测过滤，改选目录中可用的模型即可。 |
-| 思考档位按型号不同 | AI Studio 与 Vertex 的可用档位不同（`xhigh` 只在 AI Studio 的 Hydrogen / Neon 上），Vertex REST v1 使用 `low / medium / high`。 | 档位选项随实际映射型号收敛；不支持的档位报 `UNSUPPORTED_REASONING_EFFORT`，不静默降级。 |
+| 思考档位按型号不同 | AI Studio 与 Vertex 的可用档位不同（`xhigh` 只在 AI Studio 的 Hydrogen / Neon 上）；2.5 线走整数 `thinkingBudget`，3.x 及以后走 `thinkingLevel` 枚举。 | 档位选项随实际映射型号收敛；不支持的档位报 `UNSUPPORTED_REASONING_EFFORT`，不静默降级。 |
 | 图片输入未接入 | 两条路由首期只声明文本输入。 | 图片块请求报 `UNSUPPORTED_MODALITY`；先把图片内容转成文本再发送。 |
 | 温度并非总可用 | 能力表对 Gemini 4 系与部分 3.x 型号标注不支持自定义温度。 | 这些型号不发送 `temperature`，在 DSH 侧改采样参数不会生效。 |
 | Vertex 区域可用性 | `global` / `us` / `eu` 与单区域提供的型号不同，目录按所选位置裁剪。 | 选不到需要的型号时改 `vertexLocation` 后重新拉取；已有模型配置不受拉取影响。 |
