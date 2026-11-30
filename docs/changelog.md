@@ -5,6 +5,11 @@
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
 
+## 0.1.5 · 2026-11-30
+
+- **思考档位覆盖老模型**：Gemini 2.5 Pro / 2.5 Flash / 2.5 Flash-Lite 在设置页可选「极低 / 中 / 高」三档，请求按官方 `thinkingBudget` 边界发送（Pro 128 / 8192 / 32768；Flash 与 Flash-Lite 512 / 8192 / 24576）。不选档位时不带该字段，保持上游默认；2.5 Pro 本身不可关闭思考，因此不提供「关闭」语义。
+- **Vertex 的 3.x 档位**：Vertex 路由的 Gemini 3.x 与 AI Studio 共用同一张 `thinkingLevel` 表（如 3.8 Flash 为 `low / medium / high`，默认 medium）。此前 Vertex 上这些型号没有任何思考档位可选。
+
 ## 0.1.4 · 2026-11-30
 
 - DSH 组件列表显示 Google One、AI Studio、Vertex AI 和 Google Colab 的可读标题；内部组件 ID 更新为 google-one 系列，新增安全迁移旧 ID 的支持。npm 包路径、aistudio / vertex-ai provider 和会话模型 ID 不变。
