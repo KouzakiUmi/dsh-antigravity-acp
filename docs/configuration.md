@@ -61,11 +61,11 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 
 | 组件字段 | 默认值 | 用途 |
 |---|---|---|
-| `singleUser` | `false` | 仅在 DSH 和官方 CLI 登录环境为同一人独占时设为 `true`。未确认时不注册子代理和额度工具。 |
-| `executable` | 空 | 指定原版 `agy` 的绝对路径；留空时按需发现和安装。 |
+| `singleUser` | `false` | 确认子进程运行在本机，且 DSH 与官方 CLI 登录环境都由一人独占后设为 `true`。组件启用且此项为真才注册提供方。 |
+| `executable` | 空 | 填写现有原版 `agy` 的绝对路径。留空将按需查找，缺失时按官方清单下载安装。指定路径不存在时提示修正。 |
 | `standaloneTool` | `true` | 暴露独立工具 `subagent_antigravity`。设为 `false` 可只通过 OAR 委派任务，仍能手动查额度。 |
 
-已有 OAR 的部署可以在工具的 `config.providers` 中将 `antigravity` 映射到 `google-one-antigravity`。独立入口使用 `subagent_antigravity`。[组件配置、首次安装与 OAR 示例](antigravity.md)
+已有 OAR 的部署可以在工具的 `config.providers` 中将 `antigravity` 映射到 `google-one-antigravity`。用户在终端自行运行官方 `agy` 完成登录；组件配置没有订阅 token、账户池或 OAuth 设置。[首次安装与登录](antigravity.md#首次使用) · [OAR 配置示例](antigravity.md#通过官方-oar-工具委派)
 
 ## 环境变量
 

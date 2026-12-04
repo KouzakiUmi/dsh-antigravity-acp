@@ -41,7 +41,7 @@
 | undici | `8.12.3` | 本包直接依赖，两条 HTTP 路由的代理感知 fetch；SOCKS5 可能输出实验性 API 警告 |
 | React / test renderer | `18.3.1` | Client 使用宿主 React；renderer 是测试开发依赖，不是生产私带的 UI 运行时 |
 
-`@agentclientprotocol/sdk`、`@modelcontextprotocol/sdk`、`@cortexkit/antigravity-auth-core` 与 `yauzl` 已在 0.1.0 从 `package.json` 依赖中移除（ACP 进程、MCP 桥、agy 线身份与官方包解压都已删除），锁文件已同步至 0.1.0 依赖集。
+0.1.0 随旧模型适配器移除了 `@agentclientprotocol/sdk`、`@modelcontextprotocol/sdk`、`@cortexkit/antigravity-auth-core` 和 `yauzl` 的运行时依赖。当前子代理直接实现 ACP v1 的 stdio 客户端，启动官方 `agy acp`。安装器按 Google 发布清单下载对应平台的 CLI，并核对 SHA-512。[协议实现](../src/antigravity/session.ts) · [CLI 安装器](../src/antigravity/install.ts)
 
 各 `dsh-*` peer 使用 `>=0.2.2-rc.1 <0.2.2-rc.3 || >=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0`（0.1.57 起放行 `rc.1 / rc.2` 并拒绝 `rc.3 / rc.4`；0.2.3-alpha.3 起并入 `0.2.3` 预发布线，仍拒绝 `0.2.3-alpha.2` 与更早、下一补丁预发布），Cordis 使用 `~4.1.0 || ~4.2.0-alpha.2`。npm 校验实际解析到的 peer；DSH 用 Core 自身的版本校验 `dsh-*` 范围。`<0.2.4-0` 排除下一补丁的预发布版。类型与测试所用的 DSH 包也固定为同一基准，锁文件测试会检查间接依赖，桌面探针会检查编译产物使用宿主模块。更新锁文件后用 Linux 目标的 `npm ci --dry-run --ignore-scripts` 复检可选平台依赖。
 
@@ -52,17 +52,17 @@
 ```console
 npm ci --ignore-scripts
 npm run check
-npm pack --dry-run
+npm pack --dry-run --json | node scripts/check-npm-pack.mjs
 npm pack
 ```
 
 `check` 顺序执行 `typecheck`、`test`、`build`：构建由 TypeScript 输出 `dist/`，再通过 [`scripts/copy-client.mjs`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/scripts/copy-client.mjs) 内联客户端 i18n 片段并输出 `dist/client.js`。`dist/` 不提交到 Git，但发布包必须包含它。
 
-**本包没有自动构建的 prepare / prepack / install hook**，所以裸 `npm pack` 或 `npm publish` 不会替你构建。打包前必须先运行构建 / 完整检查。发布清单包含 `dist/`、patch、README、`docs/`、LICENSE；源码、测试、预览与本地审查记录不属于安装包。
+**本包的构建由 `npm run check` 显式执行。** 打包清单收录编译产物、组件 patch、语言文件、Profile 迁移脚本及文档。npm 会收录 `docs/` 内的本地草稿；从干净工作副本打包，并在安装前核对文件清单。
 
 检查 tarball 的包名 / 版本、导出入口、客户端、patch 和文档后，再通过目标 DSH 插件管理入口安装。工作区构建、包内容检查、Profile 安装、启用与真实调用分别验证。
 
-主包构建已包含 Colab 的 `dist/colab/index.js`。可从 Git Bash 验证本机 Desktop 组件；脚本使用临时目录，不加载桌面 Profile、不读取账号或发送生成请求：
+主包构建包含 Colab 和 Antigravity 的 Host 入口。要用本机 DSH NEXT 验证组件装载，请让 `DSH_NODE_EXECUTABLE` 指向安装的 Desktop Electron，并将环境变量 `DSH_INSTALL_DIR` 设为该安装的 `resources/app.asar` 路径。下列 Git Bash 命令在隔离环境运行，使用模拟任务与响应。
 
 ```sh
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs

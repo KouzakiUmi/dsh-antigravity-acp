@@ -28,6 +28,12 @@ dsh plugin --profile web add dsh-google-one
 2. **打开「设置 → AI Studio」或「设置 → Vertex AI」填凭据**：AI Studio 填 Gemini API key（经宿主凭据接缝按引用名保存，设置里只留引用名）；Vertex AI 填项目、区域，按需填入服务账号密钥文件路径，留空则走 ADC 查找链。两者都默认关闭，保存开关即注册对应路由。
 3. **拉取模型、选择模型，开始对话**：在设置页点「拉取模型」把候选合并进草稿并保存，然后在 DSH 模型选择器里按 `AI Studio` 或 `Vertex AI` 选原始 Google 模型 ID。旧会话不必重选。工具调用继续走 DSH 的校验、审批与执行。
 
+### 首次委派给 Antigravity
+
+Antigravity 子代理从源码提交 `1c9e46c` 加入。已发布的 npm `0.1.5` 早于此提交。要试用主分支，可在干净检出中依次运行 `npm ci --ignore-scripts`、`npm run check`、`npm pack`，再用目标 DSH 的插件管理入口安装生成的 tarball。[本地产物安装](docs/reference.md#本地产物)
+
+在你一人独占的本机 DSH 中，前往「插件 → Antigravity ACP」，启用组件并设 `singleUser: true`。随后可以在父对话中说“把这个测试失败的原因交给 Antigravity 调查”。首次缺少程序会自动下载安装原版 CLI。若收到未认证提示，用运行 DSH 的同一系统用户在终端打开 `agy` 登录，然后重新委派。已有官方 OAR 的部署可将工具别名映射到同一提供方。[首次使用](docs/antigravity.md#首次使用) · [OAR 接入](docs/antigravity.md#通过官方-oar-工具委派) · [合规依据与旧版差异](docs/antigravity.md#合规依据与旧版差异)
+
 ## 选择接入方式
 
 | 接入 | 从哪里开启 | 使用的账号或凭据 |
@@ -73,7 +79,7 @@ AI Studio 与 Vertex AI 两条 HTTP 路由共用 `proxyUrl` / `proxyBypass`。�
 | 当前源码的 DSH Core peer 范围 | `>=0.2.2-rc.1 <0.2.2-rc.3 \|\| >=0.2.2-rc.5 <0.2.3-0 \|\| >=0.2.3-alpha.3 <0.2.4-0`；运行期使用宿主的 LLM、子进程、Typert、附件和凭据模块 |
 | Cordis peer 范围 | `~4.1.0 \|\| ~4.2.0-alpha.2` |
 | 开发契约基准 | DSH Core **0.2.3-alpha.3**、Cordis **4.2.0-alpha.2**（DSH NEXT 2.0.25-next 内置） |
-| 上游协议 | AI Studio `generativelanguage.googleapis.com/v1beta`；Vertex AI `aiplatform.googleapis.com` REST v1 |
+| 上游协议 | AI Studio `generativelanguage.googleapis.com/v1beta`、Vertex AI `aiplatform.googleapis.com` REST v1。Antigravity 委派使用本机 `agy acp` 的 ACP v1 stdio 接口，手动查询订阅额度使用 CLI 1.5.22+ 的 `agy usage --json`。 |
 | 待实机验收 | Antigravity 真实账号与桌面权限交互、完整 Desktop GUI、Colab 账号余额和 Notebook 执行。已有 AI Studio 上游验证见[技术记录](docs/aistudio-provider-design.md#11-真实-key-探针核实结论2026-11-27)。 |
 
 插件复用宿主的核心模块，不私装固定的旧版本。附件和凭据**服务**仍按功能使用：没有附件服务时可文本聊天，没有凭据服务时 AI Studio 无法读取 API key。[完整声明与验证方法](docs/development.md)
@@ -91,6 +97,6 @@ AI Studio 与 Vertex AI 两条 HTTP 路由共用 `proxyUrl` / `proxyBypass`。�
 
 ## 许可与反馈
 
-本插件采用 [MIT License](LICENSE)。Colab CLI 独立获取，不随包分发。
+本插件采用 [MIT License](LICENSE)。Colab CLI 和 Antigravity CLI 均从各自发行渠道独立获取。
 
 遇到问题请[提交 Issue](https://github.com/KouzakiUmi/dsh-google-one/issues)，附插件版本、**实际 DSH Core 版本**、操作系统、操作步骤和已脱敏错误码。不要附 API key、token、Cookie、完整 OAuth URL、代理密码或凭据文件。

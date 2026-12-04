@@ -22,13 +22,13 @@ dsh plugin --profile web add dsh-google-one@0.1.0
 
 ### 本地产物
 
-在源码仓库完成构建并打包后，也可安装本地 tarball：
+Antigravity 子代理首次随源码提交 `1c9e46c` 加入。已发布的 `v0.1.5` 标签早于该提交。从源码试用时，请在含该提交的干净副本中构建并打包，再在目标 DSH Profile 安装刚生成的文件。首次实现提交沿用了包版本 `0.1.5`，同名 tarball 也可能来自旧标签，请核对包内有 `dist/antigravity/index.js`。[首次实现](https://github.com/KouzakiUmi/dsh-google-one/commit/1c9e46cac0669edd7d70691416ed4e37ba9fbe87) · [构建与本地打包](development.md#构建与本地打包)
 
 ```console
-dsh plugin --profile web add ./dsh-google-one-0.1.0.tgz
+dsh plugin --profile web add ./dsh-google-one-0.1.5.tgz
 ```
 
-文件名以实际打包结果为准；构建与打包步骤见[开发说明](development.md#构建与本地打包)。本仓库现有发布工作流发布到 npm，**不生成 GitHub Release tarball**，因此没有可用的 `releases/latest/download/...` 安装入口。
+示例使用公共 CLI 的 `web` Profile，文件名以实际打包结果为准。仓库的发布工作流将发布包上传到 npm。
 
 ### Desktop 与启用
 
@@ -50,7 +50,7 @@ dsh plugin --profile web add ./dsh-google-one-0.1.0.tgz
 - **AI Studio**：填 Gemini API key（设置里只存凭据引用名，真实值经宿主凭据接缝解析），保存 `aistudioEnabled` 后点「拉取模型」或「刷新」。用量面板显示此 Host 交给 HTTP 客户端的生成尝试、上游报告的输入 token 和最近限流。窗口为最近一分钟和太平洋时间当天，Host 重启后清空；项目级速率限制见 [AI Studio](https://aistudio.google.com/rate-limit)。
 - **Vertex AI**：在运行 DSH 的主机准备 [ADC](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth)（凭据文件或 gcloud CLI 均可），或直接在设置里填服务账号密钥文件路径，在设置中启用 Vertex AI。项目、区域留空可继承[宿主环境变量](configuration.md#配置清单)。保存后点「拉取模型」，从 [Google Model Garden 的发布商目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list)读取 Gemini 聊天模型，检查新增条目后再次保存。目录读取需要项目允许 ADC 使用 Vertex AI API（含 `serviceusage.services.use`）；拉取不运行推理。实际生成可用性随项目与[区域](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)而变化。「拉取模型」的候选按所选位置裁剪：`global` 提供全部，`us` / `eu` 提供 Flash 线加 Gemini 4，单个区域只提供 2.5 线。生成返回 403 时按上游原话区分——`Access requires an eligible paid billing account` 表示该模型要求合格的付费账单账号，`aiplatform.endpoints.predict` 权限不足则提示授予 `roles/aiplatform.user`。当前走标准 Vertex AI 端点，不支持 Express key。
 - **Colab**：用同包的 [`google-one-colab` 工具组件](colab.md)查询 Compute Units 或经审批执行 Python / Notebook。在 DSH 插件页单独启停，默认关闭，不需要切换或启用任何 Antigravity 模式。
-- **Antigravity**：在个人独占的 DSH 环境启用子代理。父 Agent 用 `subagent_antigravity` 委派一次任务，官方 CLI 负责登录和执行。通过 OAR 委派时选择 `antigravity`，详见[配置与登录说明](antigravity.md)。
+- **Antigravity** 由用户在独占的本地 DSH 环境启用。使用与 DSH 相同的系统用户在终端打开官方 `agy` 自行登录，再由父 Agent 用 `subagent_antigravity` 委派工作。已有 OAR 的部署可配置 `antigravity` 别名，指向同一子代理提供方。[启用、登录与 OAR 配置](antigravity.md)
 
 ### 凭据与连接状态
 
@@ -147,6 +147,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 | `AGY_INVALID_PROXY` / 代理相关失败（连接 Google 失败、目录读取超时） | 代理格式、出口或宿主环境继承问题 | 非法地址不阻断插件装载：直接在设置卡片修正 `proxyUrl` 后重载 Host。核对目标 Host 实际继承的环境。 |
 | `REQUEST_LIMIT` | 目录或生成响应超过传输预算 | 减少一次性拉取的模型数量；生成侧缩短输出。目录读取超限不会因为缩短聊天输出而改变。 |
 | `PROTOCOL_DRIFT` | 上游响应形态与协议预期不符（如文本模型返回媒体输出） | 记录上游 finishReason 与安全原因；改选文本对话型号。 |
-| 额度 / 用量不完整 | 上游未返回 `usageMetadata`，或 Host 刚重启 | 用量面板只记录真实收到的数据；Host 重启后清空，重新生成一次即可。 |
+| AI Studio 的本地用量不完整 | 上游未返回 `usageMetadata`，或 Host 刚重启 | 面板从 Host 启动后按实际生成请求累积。缺少的历史统计无法补算。 |
+| Antigravity 订阅额度读取失败 | 官方 CLI 版本过旧、尚未登录，或未获得本次查询批准 | 在 DSH 所用系统用户下运行 `agy --version`。额度命令需要 1.5.22+。按提示在终端完成升级或登录，再明确请求刷新并批准 `antigravity_usage`。[子代理使用说明](antigravity.md) |
 
 异常失败会回收本次连接并保留可读错误；provider 不声明可安全重试错误码，避免宿主整步重放导致重复生成或工具调用。定位后由用户决定是否重试，不将错误掩盖为成功。

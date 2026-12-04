@@ -5,8 +5,8 @@
 ## 当前项目与 Antigravity 委派
 
 - `aistudio` 和 `vertex-ai` 是 DSH 模型 provider。Colab 与 Antigravity 子代理各自独立启停，默认关闭。模型参数、模型目录与设置总线仍限各自的 Gemini API 路由。
-- `google-one-antigravity` 向 DSH 子代理服务注册。原版 `agy acp` 处理一个用户工作区中的一项独立文本任务，负责登录、推理、选择工具与终态。委派工具传任务和摘要，宿主把结果投递给父 Agent。DSH 转交官方 Agent 实际发出的权限请求，仅接受对应操作的一次性用户批准。[子代理接入与配置](docs/antigravity.md)
-- 订阅凭据和后端访问属于官方 CLI。用户手动读取订阅额度走官方 `agy usage --json`（1.5.22+），每次单独批准。维持单用户独占登录环境；组件不导入凭据、不查询私有额度接口、不把 `messages/tools` 或模型推理端点暴露给其他系统。原版 CLI 的安装与登录按[官方 ACP 文档](https://antigravity.google/docs/cli/acp)处理。产品边界见 [Google 补充条款 §6](https://antigravity.google/terms)。
+- `google-one-antigravity` 向 DSH 子代理服务注册。每次委派在工作区中创建一个原版 `agy acp` 会话，只传入独立任务的文本。官方 Agent 推理并选择工具，DSH 转交它发出的单次操作权限请求，并将终态和结果投递给父 Agent。[子代理接入与配置](docs/antigravity.md)
+- 只在单人独占、子进程服务位于本机的环境启用该组件。首次需要 CLI 时，插件可安装经 Google 发布清单校验的 CLI。登录始终由用户使用同一系统账号在终端运行 `agy` 完成，缺少认证时组件给出指引。订阅凭据与后端访问完全由官方 CLI 管理。手动刷新额度经本次批准后执行 `agy usage --json`（1.5.22+）。[官方 ACP 文档](https://antigravity.google/docs/cli/acp) · [Google 补充条款 §6](https://antigravity.google/terms)
 - 变更受影响的 Host、打包和委派协议时，使用模拟 ACP 进程验证批准、拒绝、失败和取消；真实账号与 DSH GUI 的结果单独记录。[开发与验证](docs/development.md)
 
 以下旧版设计记录中的 ACP 模型选择器、代理模式、MCP 工具桥、凭据准备、额度查询与编排在 0.1.0 移除。这些历史规则仅用于核对旧代码，不是新子代理的实现要求。当前组件与维护入口以本节、[组件清单](cordis.patch.yml)和[配置说明](docs/configuration.md)为准。
@@ -100,4 +100,4 @@ npm 包名 `dsh-google-one`、provider ID `antigravity-acp` / `antigravity-proxy
 - AI Studio 本地计量只在 [Host 内存](src/aistudio/usage.ts) 保留，每个真实凭据隔离。网络边界为交给 HTTP 客户端的生成尝试，token 来自上游响应；`agyAistudio.usage` 读取本地快照。
 - Colab 由 `dsh-google-one/colab` 导出，patch 行 `google-one-colab` 声明 `disabled: true`。`executable` / `session` 只属于该组件行的普通配置。一次性 DSH 审批先于 Notebook 读取和 CLI 调用；固定参数锁定已配置的命名会话。Notebook 临时副本、附件与本地过程退出分别处理。
 - AI Studio 与 Vertex AI 两条路由并存，开关保存即注册 / 注销，不打断已开始的 prompt；目录与额度按当前配置隔离，刷新用单调作用域代际拒绝往返切换前的结果。
-- 待验收：Vertex AI 已授权项目生成与真实桌面 GUI；Colab 真实账号余额、审批交互与命名运行时执行。
+- 待实机验收的项目包括 Antigravity 已登录账号的完整任务、订阅额度与桌面审批交互，Vertex AI 已授权项目生成，以及 Colab 真实账号余额、审批交互与命名运行时执行。[验证记录](docs/development.md)

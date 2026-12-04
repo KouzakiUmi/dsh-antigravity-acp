@@ -1,6 +1,6 @@
 # Orchestrator（planner → executor）实现规格
 
-状态：待实现（设计冻结，2026-11-24）。本文是实现依据：接口与字段名为契约，实现偏离须先在本文更新。
+> **历史设计（2026-11-24）。** 本文记录旧版 `antigravity-orchestrator` 模型如何在 planner 与 executor 之间分派工作。该模型与旧 ACP、OAuth 代理适配器已在 0.1.0 移除。当前组件把独立任务交给官方 `agy acp`，由官方 Agent 规划并执行。[当前子代理使用说明](antigravity.md)
 
 ## 1. 目标
 
