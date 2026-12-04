@@ -2,9 +2,9 @@
 
 [返回主页](../README.md) · [配置](configuration.md) · [更新记录](changelog.md) · [开发与验证](development.md)
 
-本文对应 `dsh-google-one` **0.1.0**。类型与测试的开发基准是 DSH Core `0.2.3-alpha.3`、Cordis `4.2.0-alpha.2`（DSH NEXT 2.0.25-next 内置）；运行期 peer 接受 `0.2.2-rc.1 / rc.2`、`0.2.2-rc.5` 起的 `0.2.2` 发布线与 `0.2.3-alpha.3` 起的 `0.2.3` 预发布线（`rc.3 / rc.4`、`0.2.3-alpha.2` 及更早、下一补丁预发布除外）。
+本文对应当前工作树。类型与测试的开发基准是 DSH Core `0.2.3-alpha.3`、Cordis `4.2.0-alpha.2`（DSH NEXT 2.0.25-next 内置）；运行期 peer 接受 `0.2.2-rc.1 / rc.2`、`0.2.2-rc.5` 起的 `0.2.2` 发布线与 `0.2.3-alpha.3` 起的 `0.2.3` 预发布线（`rc.3 / rc.4`、`0.2.3-alpha.2` 及更早、下一补丁预发布除外）。
 
-0.1.0 起 **ACP 模式与代理模式已移除**：官方 `agy` 进程、私有 loopback MCP 工具桥、OAuth 反代直连、编排（planner → executor）、附属功能模块与额度药丸都不再存在，Host 行只投影设置总线。本文只描述剩下的三条标准 API 路由：AI Studio、Vertex AI、Google Colab。
+本包提供 AI Studio、Vertex AI 两个模型 provider，另含按需启用的 Colab 工具与 Antigravity 子代理。0.1.0 移除的 ACP 模型路由、订阅凭据导入、OAuth 反代和私有额度查询仍属于历史版本。新版 ACP 只负责向原版 Google Agent 委派完整任务。[子代理使用说明](antigravity.md)
 
 ## 安装与更新
 
@@ -43,13 +43,14 @@ dsh plugin --profile web add ./dsh-google-one-0.1.0.tgz
 
 ## 第一次连接
 
-打开 **设置 → AI Studio** 或 **设置 → Vertex AI**。两条路由都默认关闭，保存开关即注册；不需要登录任何 Google 账号，也不 spawn 任何进程。
+使用 Gemini 模型时，打开 **设置 → AI Studio** 或 **设置 → Vertex AI**。两条路由默认关闭，保存开关即注册。
 
-### AI Studio、Vertex AI 与 Colab
+### 选择 Google 服务
 
 - **AI Studio**：填 Gemini API key（设置里只存凭据引用名，真实值经宿主凭据接缝解析），保存 `aistudioEnabled` 后点「拉取模型」或「刷新」。用量面板显示此 Host 交给 HTTP 客户端的生成尝试、上游报告的输入 token 和最近限流。窗口为最近一分钟和太平洋时间当天，Host 重启后清空；项目级速率限制见 [AI Studio](https://aistudio.google.com/rate-limit)。
 - **Vertex AI**：在运行 DSH 的主机准备 [ADC](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth)（凭据文件或 gcloud CLI 均可），或直接在设置里填服务账号密钥文件路径，在设置中启用 Vertex AI。项目、区域留空可继承[宿主环境变量](configuration.md#配置清单)。保存后点「拉取模型」，从 [Google Model Garden 的发布商目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list)读取 Gemini 聊天模型，检查新增条目后再次保存。目录读取需要项目允许 ADC 使用 Vertex AI API（含 `serviceusage.services.use`）；拉取不运行推理。实际生成可用性随项目与[区域](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)而变化。「拉取模型」的候选按所选位置裁剪：`global` 提供全部，`us` / `eu` 提供 Flash 线加 Gemini 4，单个区域只提供 2.5 线。生成返回 403 时按上游原话区分——`Access requires an eligible paid billing account` 表示该模型要求合格的付费账单账号，`aiplatform.endpoints.predict` 权限不足则提示授予 `roles/aiplatform.user`。当前走标准 Vertex AI 端点，不支持 Express key。
 - **Colab**：用同包的 [`google-one-colab` 工具组件](colab.md)查询 Compute Units 或经审批执行 Python / Notebook。在 DSH 插件页单独启停，默认关闭，不需要切换或启用任何 Antigravity 模式。
+- **Antigravity**：在个人独占的 DSH 环境启用子代理。父 Agent 用 `subagent_antigravity` 委派一次任务，官方 CLI 负责登录和执行。通过 OAR 委派时选择 `antigravity`，详见[配置与登录说明](antigravity.md)。
 
 ### 凭据与连接状态
 

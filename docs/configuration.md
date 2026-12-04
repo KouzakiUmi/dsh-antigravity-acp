@@ -2,9 +2,9 @@
 
 [返回主页](../README.md) · [使用与排障](reference.md) · [开发与验证](development.md)
 
-主设置以 [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/settings.ts) 的 Config 为准。[下方配置清单](#配置清单)的字段位于 `google-one` 插件配置根级，全部是即时（volatile）字段：保存即生效，不需要重载宿主。`proxyBypass` 不提供界面控制项。[Colab 的配置](#colab-工具组件)单独写在其组件行。
+主设置以 [`src/settings.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/settings.ts) 的 Config 为准。[下方配置清单](#配置清单)的字段位于 `google-one` 插件配置根级，全部是即时（volatile）字段：保存即生效，不需要重载宿主。`proxyBypass` 不提供界面控制项。[Colab](#colab-工具组件)和 [Antigravity](#antigravity-子代理) 各自从组件行读取普通配置。
 
-0.1.0 起 ACP 模式与代理模式已移除，随之删除的配置字段有 `acpEnabled` / `proxyMode` / `autoWarmup` / `binaryPath` / `autoDownload` / `acpVersion` / `extraArgs` / `agyCliPath` / 各段超时与字节预算 / `maxConcurrentSessions` / `queueTimeoutMs` / `reuseSessions` / `resumeSessions` / `keepProcessAfterCancel` / `cancelGraceMs` / `idleRecycleMs` / `orchestrator` / `features` / `cliQuotaEnabled`。这些键留在旧配置里会被忽略，不再出现在设置页。
+0.1.0 起旧 ACP 模型路由与 OAuth 代理模式已移除，随之删除的配置字段有 `acpEnabled` / `proxyMode` / `autoWarmup` / `binaryPath` / `autoDownload` / `acpVersion` / `extraArgs` / `agyCliPath` / 各段超时与字节预算 / `maxConcurrentSessions` / `queueTimeoutMs` / `reuseSessions` / `resumeSessions` / `keepProcessAfterCancel` / `cancelGraceMs` / `idleRecycleMs` / `orchestrator` / `features` / `cliQuotaEnabled`。这些键留在旧配置里会被忽略，不再出现在设置页。
 
 ## 迁移旧组件 ID 与包名
 
@@ -54,6 +54,18 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 | `session` | 空 | 一个现有 CLI 会话的精确名称。留空时仅查询 Compute Units。 |
 
 详见 [Colab 工具使用说明](colab.md)。
+
+### Antigravity 子代理
+
+在 DSH「插件」页启用 Antigravity 子代理。任务从父 Agent 的工具入口发起；`aistudioEnabled`、`vertexEnabled` 和旧版 `acpEnabled` 均不控制这个组件。组件注册后，`antigravity_usage` 可通过用户逐次批准的 `agy usage --json` 查询当前订阅额度。
+
+| 组件字段 | 默认值 | 用途 |
+|---|---|---|
+| `singleUser` | `false` | 仅在 DSH 和官方 CLI 登录环境为同一人独占时设为 `true`。未确认时不注册子代理和额度工具。 |
+| `executable` | 空 | 指定原版 `agy` 的绝对路径；留空时按需发现和安装。 |
+| `standaloneTool` | `true` | 暴露独立工具 `subagent_antigravity`。设为 `false` 可只通过 OAR 委派任务，仍能手动查额度。 |
+
+已有 OAR 的部署可以在工具的 `config.providers` 中将 `antigravity` 映射到 `google-one-antigravity`。独立入口使用 `subagent_antigravity`。[组件配置、首次安装与 OAR 示例](antigravity.md)
 
 ## 环境变量
 

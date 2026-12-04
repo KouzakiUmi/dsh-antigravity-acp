@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Antigravity ACP",
+    "description": "在单用户宿主上将任务委派给本机官方 Antigravity CLI，并按需查看订阅额度。"
+  }
+}

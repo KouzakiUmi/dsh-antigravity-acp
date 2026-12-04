@@ -26,7 +26,7 @@ async function main() {
   const semver = require(path.join(modules, 'semver'))
   const { createRuntimeResolution, evaluatePluginCompatibility, getDshRuntimeVersion, readPluginMeta } = await import(host('@deepseek-ai/dsh-app-boot'))
   const metadataParent = pathToFileURL(path.join(rootDir, 'package.json')).href
-  for (const [suffix, title] of [['', 'Google One'], ['/aistudio', 'AI Studio'], ['/vertex', 'Vertex AI'], ['/colab', 'Google Colab']]) {
+  for (const [suffix, title] of [['', 'Google One'], ['/aistudio', 'AI Studio'], ['/vertex', 'Vertex AI'], ['/colab', 'Google Colab'], ['/antigravity', 'Antigravity ACP']]) {
     const meta = readPluginMeta(manifest.name + suffix, metadataParent)
     assert.deepEqual(meta?.title, { en: title, zh: title })
     assert(meta?.description?.en && meta?.description?.zh && !meta.error)
@@ -65,12 +65,15 @@ async function main() {
     import(dist + 'runtime/llm-error.js'),
   ])
   const colab = await import('dsh-google-one/colab')
+  const antigravity = await import('dsh-google-one/antigravity')
   const colabPatch = fs.readFileSync(path.join(rootDir, 'cordis.patch.yml'), 'utf8')
   for (const name of ['dsh-credentials', 'dsh-llm', 'dsh-typert-protocol']) {
     assert(coreImports.has(`@deepseek-ai/${name}`), `${name} was not exercised as a host import`)
   }
   assert.match(colabPatch, /- id: google-one-colab\s+name: dsh-google-one\/colab\s+disabled: true\s+inject: \[tools, subprocess\]/)
   assert.equal(colab.name, 'google-one-colab')
+  assert.match(colabPatch, /- id: google-one-antigravity\s+name: dsh-google-one\/antigravity\s+disabled: true/)
+  assert.equal(antigravity.name, 'google-one-antigravity')
   const scratch = fs.mkdtempDisposableSync(path.join(fs.realpathSync(tmpdir()), 'dsh-agy-compat-'))
   const originalFetch = globalThis.fetch
   globalThis.fetch = async input => {
@@ -96,6 +99,9 @@ async function main() {
   let hostFiber, studioFiber, vertexFiber
   try {
     await Promise.all([typertFiber.inertia, llmFiber.inertia])
+    // Use the installed host tools and profile-independent stub services. The
+    // registration check must never open the network, read an account, or spawn agy.
+    await checkAntigravityDelegation(Context, antigravity, await import(host('@deepseek-ai/dsh-experimental-tool-subagent-oar')))
     hostFiber = ctx.plugin({ inject: ['llm', 'subprocess'], apply(scope) { bundle.apply(scope, config) } })
     await hostFiber.inertia
     studioFiber = ctx.plugin(studio)
@@ -149,7 +155,7 @@ async function main() {
     await hostFiber.dispose()
     hostFiber = undefined
     assert.equal(ctx.typert.getPackage(manifest.name, 'host'), undefined)
-    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, Colab export, Typert registration and cleanup, custom failures`)
+    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, Colab, Antigravity registration and OAR mapping, Typert, cleanup, custom failures`)
   } finally {
     try {
       await vertexFiber?.dispose()
@@ -162,6 +168,68 @@ async function main() {
       scratch.remove()
     }
   }
+}
+
+async function checkAntigravityDelegation(Context, component, oarTool) {
+  const ctx = new Context()
+  const providers = new Map()
+  const tools = new Map()
+  const tasks = []
+  const standalone = Promise.withResolvers()
+  const providerId = 'google-one-antigravity'
+  function register(map, item) {
+    map.set(item.name, item)
+    if (item.name === 'subagent_antigravity') standalone.resolve()
+    return () => { map.delete(item.name) }
+  }
+  try {
+    ctx.provide('subprocess', { spawn() { assert.fail('Registration spawned an Antigravity process') } })
+    ctx.provide('tools', { register: tool => register(tools, tool) })
+    ctx.provide('systemPrompt', { context() {}, getContextOrder() { return 1 } })
+    ctx.provide('subagents', {
+      registerProvider: provider => register(providers, provider),
+      resolveMaxDepth() { return undefined },
+      getProvider: name => providers.get(name),
+      async startActivation(task) { tasks.push(task); return { name: 'review' } },
+    })
+    const initial = ctx.plugin(component, {})
+    await initial.inertia
+    assert.equal(providers.size, 0)
+    await initial.dispose()
+    const single = ctx.plugin(component, { singleUser: true })
+    await single.inertia
+    const timeout = setTimeout(() => standalone.reject(new Error('Standalone delegation tool did not mount')), 5000)
+    try { await standalone.promise } finally { clearTimeout(timeout) }
+    assert.deepEqual([...providers.keys()], [providerId])
+    assert.deepEqual([...tools.keys()].sort(), ['antigravity_usage', 'subagent_antigravity'])
+    const parent = { options: {}, model: { current: () => ({ provider: 'fixture', model: 'parent-model' }) } }
+    const signal = new AbortController().signal
+    const args = { name: 'review', description: 'Review the sample', prompt: 'Inspect the sample.' }
+    await tools.get('subagent_antigravity').execute(args, { agent: parent, signal })
+    // The official OAR tool looks up the registered DSH provider from its alias.
+    const bridge = ctx.plugin(oarTool, { providers: { codex: 'oar-codex', claude: 'oar-claude', antigravity: providerId } })
+    await bridge.inertia
+    const tool = tools.get('subagent_oar')
+    assert.deepEqual(tool.parameters.properties.runtime.enum, ['codex', 'claude', 'antigravity'])
+    assert.deepEqual(await tool.execute({ ...args, runtime: 'antigravity' }, { agent: parent, signal }), { kind: 'activation', name: 'review' })
+    assert.equal(tasks.length, 2)
+    for (const task of tasks) {
+      assert.equal(task.provider, providerId)
+      assert.equal(task.delivery, 'parent')
+      assert.strictEqual(task.parent, parent)
+      assert.deepEqual(task.prompt, [{ type: 'text', text: args.prompt }])
+    }
+    await bridge.dispose()
+    await single.dispose()
+    assert.equal(providers.size, 0)
+    assert(!tools.has('subagent_antigravity'))
+    const onlyOar = ctx.plugin(component, { singleUser: true, standaloneTool: false })
+    await onlyOar.inertia
+    assert(providers.has(providerId))
+    assert(tools.has('antigravity_usage'))
+    assert(!tools.has('subagent_antigravity'))
+    await onlyOar.dispose()
+  } finally { await ctx.fiber.dispose() }
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1 })

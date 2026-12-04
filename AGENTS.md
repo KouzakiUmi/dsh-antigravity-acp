@@ -2,7 +2,16 @@
 
 本文件是 `dsh-google-one` 的项目级入口：说明项目目的、需求与验收标准、设计取舍、实现边界与维护约定。详细契约见 [`README.md`](README.md) 与 [`docs/`](docs/)。
 
-## 项目目的
+## 当前项目与 Antigravity 委派
+
+- `aistudio` 和 `vertex-ai` 是 DSH 模型 provider。Colab 与 Antigravity 子代理各自独立启停，默认关闭。模型参数、模型目录与设置总线仍限各自的 Gemini API 路由。
+- `google-one-antigravity` 向 DSH 子代理服务注册。原版 `agy acp` 处理一个用户工作区中的一项独立文本任务，负责登录、推理、选择工具与终态。委派工具传任务和摘要，宿主把结果投递给父 Agent。DSH 转交官方 Agent 实际发出的权限请求，仅接受对应操作的一次性用户批准。[子代理接入与配置](docs/antigravity.md)
+- 订阅凭据和后端访问属于官方 CLI。用户手动读取订阅额度走官方 `agy usage --json`（1.5.22+），每次单独批准。维持单用户独占登录环境；组件不导入凭据、不查询私有额度接口、不把 `messages/tools` 或模型推理端点暴露给其他系统。原版 CLI 的安装与登录按[官方 ACP 文档](https://antigravity.google/docs/cli/acp)处理。产品边界见 [Google 补充条款 §6](https://antigravity.google/terms)。
+- 变更受影响的 Host、打包和委派协议时，使用模拟 ACP 进程验证批准、拒绝、失败和取消；真实账号与 DSH GUI 的结果单独记录。[开发与验证](docs/development.md)
+
+以下旧版设计记录中的 ACP 模型选择器、代理模式、MCP 工具桥、凭据准备、额度查询与编排在 0.1.0 移除。这些历史规则仅用于核对旧代码，不是新子代理的实现要求。当前组件与维护入口以本节、[组件清单](cordis.patch.yml)和[配置说明](docs/configuration.md)为准。
+
+## 历史项目目的（0.1.0 移除之前）
 
 把 Google 模型接入 DeepSeek Harness：两条互斥的 Antigravity 生成链路 + 两条独立 provider。
 
@@ -16,7 +25,7 @@
 
 npm 包名 `dsh-google-one`、provider ID `antigravity-acp` / `antigravity-proxy` / `aistudio` / `vertex-ai`、内部插件名 `google-one` / `antigravity-proxy-router` / `google-one-aistudio` / `google-one-vertex` 不混用。
 
-## 需求与验收标准
+## 历史模型适配器需求与验收标准
 
 已确认的产品要求：
 
@@ -87,7 +96,7 @@ npm 包名 `dsh-google-one`、provider ID `antigravity-acp` / `antigravity-proxy
 - Vertex 位置与模型的关系由 [`location-models.ts`](src/vertex/location-models.ts) 单点定义（`global` 全量、`us` / `eu` 为 Flash 线加 Gemini 4、单区域仅 2.5 线，上游实测快照，因为 Vertex 没有按位置列出模型的接口）：目录发现按所选位置过滤候选，选择器按同一张表过滤已配置项，`resolveModel` 仍接受手填 ID。
 - Vertex 鉴权在 [`adc.ts`](src/vertex/adc.ts) 内按 Google 库的顺序取凭据：`GOOGLE_APPLICATION_CREDENTIALS` 或 gcloud 默认文件（`authorized_user` 换 refresh token、`service_account` 签 JWT 换断言），文件缺失或不可用时才回退 `gcloud auth application-default print-access-token`；token 只留在内存，不进日志。
 - Vertex 403 由 [`adapter.ts`](src/vertex/adapter.ts) 的 `readForbiddenGate` 分类：`eligible paid billing account` 报「需要合格付费账单账号」，`aiplatform.endpoints.predict` 报「缺少 `roles/aiplatform.user`」，其余 403 保持通用文案；上游原话不进入错误消息。
-- ACP 与代理模式已于 0.1.0 整体移除（`acpEnabled` / `proxyMode` 等键不再被读取，残留在旧配置里会被忽略），插件只保留 AI Studio 与 Vertex AI 两条标准 API 路由。移除原因是 Google 现行政策把消费级账号经第三方客户端或反代调用 Antigravity / agy 列为违规（2026-11 起出现 `403 TOS_VIOLATION` 与账号停用），来源见 README 顶部说明；`src/index.ts` 不再有 `syncModeRoutes` 的互斥仲裁。
+- ACP 与代理模式已于 0.1.0 整体移除（`acpEnabled` / `proxyMode` 等键不再被读取，残留在旧配置里会被忽略），插件只保留 AI Studio 与 Vertex AI 两条标准 API 路由。旧版含插件直接使用订阅凭据和把 Antigravity 用作 DSH 模型 provider 的路径；当前条款及新子代理设计见 README；`src/index.ts` 不再有 `syncModeRoutes` 的互斥仲裁。
 - AI Studio 本地计量只在 [Host 内存](src/aistudio/usage.ts) 保留，每个真实凭据隔离。网络边界为交给 HTTP 客户端的生成尝试，token 来自上游响应；`agyAistudio.usage` 读取本地快照。
 - Colab 由 `dsh-google-one/colab` 导出，patch 行 `google-one-colab` 声明 `disabled: true`。`executable` / `session` 只属于该组件行的普通配置。一次性 DSH 审批先于 Notebook 读取和 CLI 调用；固定参数锁定已配置的命名会话。Notebook 临时副本、附件与本地过程退出分别处理。
 - AI Studio 与 Vertex AI 两条路由并存，开关保存即注册 / 注销，不打断已开始的 prompt；目录与额度按当前配置隔离，刷新用单调作用域代际拒绝往返切换前的结果。
