@@ -30,12 +30,14 @@ export const inject = ['llm']
 export function apply(ctx: Context): void {
   // credentials 是可选依赖：缺席时 key 解析返回 undefined（adapter 报 AUTH 可读态）。
   let credentials: CredentialProvider | undefined
+  let binding = 0
   const credentialChanges = new Set<() => void>()
   ctx.inject(['credentials'], (scope) => {
-    const service = scope.get('credentials') as CredentialProvider | undefined
-    credentials = service
+    const current = ++binding
+    credentials = scope.get('credentials') as CredentialProvider | undefined
     scope.effect(() => () => {
-      if (credentials !== service) return
+      if (binding !== current) return
+      ++binding
       credentials = undefined
       credentialChanges.forEach(notify => notify())
     })
@@ -50,6 +52,9 @@ export function apply(ctx: Context): void {
 }
 
 function mountAistudioRouter(ctx: Context, bus: AistudioSettingsBus, readCredentials: () => CredentialProvider | undefined, credentialChanges: Set<() => void>): void {
+  // Cordis may wrap one credential service in a fresh caller proxy for each read.
+  // Track actual binding and reference changes independently of wrapper identity.
+  let credentialRevision = 0
   // AI Studio 出网与官方进程同一套代理设置；标准 Google REST，不需要 agy 线身份
   // 伪装或固定头序，普通代理感知 fetch 即可（不经 wire-identity 端点白名单）。
   const fetch = createLiveProxiedFetch(() => {
@@ -63,11 +68,12 @@ function mountAistudioRouter(ctx: Context, bus: AistudioSettingsBus, readCredent
 
   const adapter = new AistudioAdapter({
     credential: async () => {
+      const revision = credentialRevision
       const service = readCredentials()
       const ref = bus.credentialRef()
       if (service === undefined || !isCredentialRefName(ref)) return undefined
       const resolved = await service.resolve(credentialRef(ref))
-      if (readCredentials() !== service || bus.credentialRef() !== ref) return undefined
+      if (credentialRevision !== revision || bus.credentialRef() !== ref) return undefined
       return resolved?.value
     },
     fetch,
@@ -85,6 +91,7 @@ function mountAistudioRouter(ctx: Context, bus: AistudioSettingsBus, readCredent
   ctx.plugin(AgYAistudioService, {
     adapter,
     credentials: readCredentials,
+    credentialRevision: () => credentialRevision,
     credentialRef: () => bus.credentialRef(),
     log: {
       warn: (message, error) => ctx.logger?.warn?.(redactSensitiveText(`${message}${error ? `: ${error instanceof Error ? error.message : String(error)}` : ''}`)),
@@ -111,15 +118,16 @@ function mountAistudioRouter(ctx: Context, bus: AistudioSettingsBus, readCredent
         try { ctx.emit('llm/models-updated', AISTUDIO_PROVIDER_ID) } catch { /* 观察者不能否决刷新 */ }
       }
     }
-    const credentialChanged = () => { adapter.invalidateOperations(); notifyModels() }
-    credentialChanges.add(credentialChanged)
+    const invalidate = () => { adapter.invalidateOperations(); notifyModels() }
+    const bindingChanged = () => { ++credentialRevision; invalidate() }
+    credentialChanges.add(bindingChanged)
     const offCredential = ctx.on('credentials/reference-updated', ref => {
-      if (ref === bus.credentialRef()) credentialChanged()
+      if (ref === bus.credentialRef()) invalidate()
     })
     let lastRef = bus.credentialRef()
     const unsubscribe = bus.subscribe(() => {
       const ref = bus.credentialRef()
-      if (ref !== lastRef) { lastRef = ref; adapter.invalidateOperations() }
+      if (ref !== lastRef) { lastRef = ref; ++credentialRevision; adapter.invalidateOperations() }
       if (!bus.enabled()) adapter.invalidateOperations()
       const before = registration
       try {
@@ -130,7 +138,8 @@ function mountAistudioRouter(ctx: Context, bus: AistudioSettingsBus, readCredent
     yield () => {
       unsubscribe()
       offCredential()
-      credentialChanges.delete(credentialChanged)
+      ++credentialRevision
+      credentialChanges.delete(bindingChanged)
       adapter.dispose()
       try { registration?.() } finally {
         registration = undefined

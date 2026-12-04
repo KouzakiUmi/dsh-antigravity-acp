@@ -10,7 +10,7 @@
 
 ### npm 包
 
-2026-12-05 核对 npm 官方注册表时，`dsh-google-one` 的 `latest` 是 `0.2.0`，对应提交 `317edac`。按包名安装会使用该标签。本地预览版 `0.3.0-preview.1` 单独打包用于验收，本页的双路由设置、Colab 扩展和 Antigravity 委派步骤针对该预览包。[npm 版本记录](https://www.npmjs.com/package/dsh-google-one?activeTab=versions)
+2026-12-05 核对 npm 官方注册表时，`dsh-google-one` 的 `latest` 是 `0.2.0`，对应提交 `317edac`。按包名安装会使用该标签。本地预览版 `0.3.0-preview.2` 单独打包用于验收，本页的双路由设置、Colab 扩展和 Antigravity 委派步骤针对该预览包。[npm 版本记录](https://www.npmjs.com/package/dsh-google-one?activeTab=versions)
 
 更新时请通过目标插件管理器或目标 CLI 只更新本包，可用 `plugin --help` 查看对应入口。
 
@@ -19,7 +19,7 @@
 从含预览版改动的源码执行 `npm ci --ignore-scripts`、`npm run check` 和 `npm pack`。安装刚生成的 tarball，或在插件管理器中选择已取得的同版文件。[构建与清单验证](development.md#构建与本地打包)
 
 ```console
-dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.1.tgz
+dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.2.tgz
 ```
 
 示例使用公共 CLI 的 `web` Profile，文件名以实际打包结果为准。仓库的发布工作流将发布包上传到 npm。

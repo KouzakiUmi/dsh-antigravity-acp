@@ -4,7 +4,7 @@
 
 ## 当前项目与 Antigravity 委派
 
-本地预览 `0.3.0-preview.1` 的设置页标题是 **Google One**。AI Studio 手动 key 直接写宿主凭据库，引用名和模型配置分别随设置草稿保存。Vertex AI 通过 `vertexAuthMode` 选择来源，客户端与 Host 保持相同的旧配置推断。只读来源状态与显式令牌检查共享 `agyVertex.authStatus`，输出限于来源、项目、区域、状态和脱敏提示。目录读取、路由注册和推理权限各自验证。
+本地预览 `0.3.0-preview.2` 的设置页标题是 **Google One**。AI Studio 手动 key 直接写宿主凭据库，引用名和模型配置分别随设置草稿保存。Vertex AI 通过 `vertexAuthMode` 选择来源，客户端与 Host 保持相同的旧配置推断。只读来源状态与显式令牌检查共享 `agyVertex.authStatus`，输出限于来源、项目、区域、状态和脱敏提示。目录读取、路由注册和推理权限各自验证。
 
 - `aistudio` 和 `vertex-ai` 是 DSH 模型 provider。Colab 与 Antigravity 子代理各自独立启停，默认关闭。模型参数、模型目录与设置总线仍限各自的 Gemini API 路由。
 - `google-one-antigravity` 向 DSH 子代理服务注册。每次委派在工作区中创建一个原版 `agy acp` 会话，只传入独立任务的文本。官方 Agent 推理并选择工具，DSH 转交它发出的单次操作权限请求，并将终态和结果投递给父 Agent。[子代理接入与配置](docs/antigravity.md)

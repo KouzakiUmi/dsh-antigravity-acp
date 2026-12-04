@@ -188,6 +188,8 @@ export interface AgYAistudioServiceOptions {
   adapter: Pick<AistudioAdapter, 'discoverModels'> & Partial<Pick<AistudioAdapter, 'readUsage' | 'invalidateCredential'>>
   /** 凭据服务（可选注入）；缺席时 setKey/keyStatus 报可读态。 */
   credentials: () => CredentialProvider | undefined
+  /** Changes when the binding or its selected reference changes, including round trips. */
+  credentialRevision: () => number
   /** 当前凭据引用名（设置总线）。 */
   credentialRef: () => string
   log?: { warn(message: string, error?: unknown): void }
@@ -202,6 +204,7 @@ export interface AgYAistudioServiceOptions {
 export class AgYAistudioService extends TypertRemoteService {
   private readonly _adapter: AgYAistudioServiceOptions['adapter']
   private readonly _credentials: AgYAistudioServiceOptions['credentials']
+  private readonly _credentialRevision: AgYAistudioServiceOptions['credentialRevision']
   private readonly _credentialRef: AgYAistudioServiceOptions['credentialRef']
   private readonly _log: AgYAistudioServiceOptions['log']
 
@@ -209,6 +212,7 @@ export class AgYAistudioService extends TypertRemoteService {
     super(ctx, AGY_AISTUDIO_SERVICE)
     this._adapter = options.adapter
     this._credentials = options.credentials
+    this._credentialRevision = options.credentialRevision
     this._credentialRef = options.credentialRef
     this._log = options.log
   }
@@ -236,13 +240,17 @@ export class AgYAistudioService extends TypertRemoteService {
     } catch (error) {
       return { status: 'error', message: redactSensitiveText(errorMessage(error)) }
     }
+    const revision = this._credentialRevision()
     const service = this._credentials()
     const ref = this._credentialRef()
     if (service === undefined) return { status: 'error', message: '凭据服务未就绪，无法保存 API key。' }
     if (!isCredentialRefName(ref)) return { status: 'error', message: '凭据引用名无效，无法保存 API key。' }
     try {
       await service.set(credentialRef(ref), value)
-      if (service === this._credentials() && ref === this._credentialRef()) this._adapter.invalidateCredential?.(value)
+      if (revision !== this._credentialRevision() || ref !== this._credentialRef()) {
+        return { status: 'error', message: 'AI Studio 凭据设置已变更' }
+      }
+      this._adapter.invalidateCredential?.(value)
       return { status: 'ok' }
     } catch (error) {
       this._log?.warn('antigravity-aistudio: API key 写入失败')
@@ -252,6 +260,7 @@ export class AgYAistudioService extends TypertRemoteService {
 
   /** 掩码状态：describe 的 configured/writable/source/masked，绝不返回全值。 */
   async keyStatus(): Promise<AgYAistudioKeyStatus> {
+    const revision = this._credentialRevision()
     const service = this._credentials()
     const ref = this._credentialRef()
     if (service === undefined || !isCredentialRefName(ref)) {
@@ -259,7 +268,7 @@ export class AgYAistudioService extends TypertRemoteService {
     }
     try {
       const info = await service.describe(credentialRef(ref))
-      if (service !== this._credentials() || ref !== this._credentialRef()) {
+      if (revision !== this._credentialRevision() || ref !== this._credentialRef()) {
         return { status: 'error', configured: false, writable: false, message: 'AI Studio 凭据设置已变更' }
       }
       return {

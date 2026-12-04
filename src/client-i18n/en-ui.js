@@ -2,6 +2,9 @@
 const EN_UI = {
   ' 来源：宿主凭据文件。': ' Source: host credential file.',
   ' 来源：宿主环境变量。': ' Source: host environment variable.',
+  ' 来源：项目环境文件。': ' Source: project environment file.',
+  ' 来源：用户环境文件。': ' Source: user environment file.',
+  'AI Studio 凭据设置已变更': 'AI Studio credential settings changed. Check the current reference again.',
   '自动检测': 'Automatic detection',
   '服务账号 JSON 文件': 'Service account JSON file',
   '宿主 GOOGLE_APPLICATION_CREDENTIALS': 'Host GOOGLE_APPLICATION_CREDENTIALS',

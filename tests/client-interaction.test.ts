@@ -687,6 +687,28 @@ it('distinguishes checking, unavailable, missing and read-only AI Studio credent
   expect(renderer.root.findByProps({ 'aria-label': 'AI Studio API key' }).props.disabled).toBe(true)
 })
 
+it('shows host credential errors and environment file sources in the active desktop language', async () => {
+  const settings = transport(document({ aistudioCredentialRef: '   ' }))
+  const english = { active: 'en' }
+  const { Card } = loadCard(1200, { getSnapshot: () => english, subscribe: () => () => {} })
+  const status = vi.fn()
+    .mockResolvedValueOnce({ status: 'error', configured: false, writable: false, message: 'AI Studio 凭据设置已变更' })
+    .mockResolvedValueOnce({ status: 'ok', configured: true, writable: true, source: 'project-env' })
+    .mockResolvedValueOnce({ status: 'ok', configured: true, writable: true, source: 'user-env' })
+  const control = (method: string) => method === 'keyStatus' ? status() : Promise.resolve({ status: 'ok', models: [] })
+  let renderer!: ReactTestRenderer
+  await act(async () => { renderer = create(React.createElement(Card, { remote: settings.remote, aistudioControl: control })) })
+  renderers.push(renderer)
+  expect(renderedText(renderer)).toContain('AI Studio credential settings changed')
+  expect(renderedText(renderer)).not.toContain('凭据设置已变更')
+  await act(async () => { await button(renderer, 'Check credentials again').props.onClick() })
+  expect(renderedText(renderer)).toContain('Source: project environment file.')
+  expect(renderer.root.findByProps({ 'aria-label': 'AI Studio API key' }).props.disabled).toBe(false)
+  await act(async () => { button(renderer, 'Vertex AI').props.onClick() })
+  await act(async () => { button(renderer, 'AI Studio').props.onClick() })
+  expect(renderedText(renderer)).toContain('Source: user environment file.')
+})
+
 it('checks the saved Vertex credential source only on request and rejects stale verification and discovery', async () => {
   const path = 'C:/fixture/account.json'
   const initial = { vertexEnabled: true, vertexServiceAccountKey: path }

@@ -55,8 +55,9 @@ async function main() {
       return next(specifier, context)
     },
   })
-  const [{ Context }, { default: Llm, LlmError }, { default: Typert }, bundle, studio, vertex, { llmError }] = await Promise.all([
+  const [{ Context }, { CredentialProvider }, { default: Llm, LlmError }, { default: Typert }, bundle, studio, vertex, { llmError }] = await Promise.all([
     import(host('@deepseek-ai/cordis')),
+    import(host('@deepseek-ai/dsh-credentials')),
     import(host('@deepseek-ai/dsh-llm')),
     import(host('@deepseek-ai/dsh-typert-registry')),
     import(dist + 'index.js'),
@@ -76,10 +77,17 @@ async function main() {
   assert.equal(antigravity.name, 'google-one-antigravity')
   const scratch = fs.mkdtempDisposableSync(path.join(fs.realpathSync(tmpdir()), 'dsh-agy-compat-'))
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async input => {
+  const fixtureKey = 'fixture-key-never-sent'
+  const credentialStatus = { configured: true, writable: true, source: 'file', masked: '***sent' }
+  const credentialCalls = []
+  let catalogRequests = 0
+  globalThis.fetch = async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.hostname, 'generativelanguage.googleapis.com')
     assert.equal(url.pathname, '/v1beta/models')
+    assert.equal(init.method, 'GET')
+    assert.equal(new Headers(init.headers).get('x-goog-api-key'), fixtureKey)
+    catalogRequests++
     return Response.json({ models: [{ name: 'models/gemini-4-hydrogen', supportedGenerationMethods: ['generateContent'] }] })
   }
   // The probe never loads the user's profile.
@@ -93,12 +101,25 @@ async function main() {
   const typertFiber = ctx.plugin(Typert)
   const llmFiber = ctx.plugin(Llm)
   ctx.provide('subprocess', { spawn() { assert.fail('Unexpected subprocess') } })
-  ctx.provide('credentials', { resolve: async () => ({ value: 'fixture-key-never-sent' }) })
+  // A Cordis Service is accessed through a caller-bound proxy on Desktop.
+  class FixtureCredentials extends CredentialProvider {
+    async describe(ref) {
+      assert.equal(ref, 'AISTUDIO_API_KEY')
+      credentialCalls.push('describe')
+      return credentialStatus
+    }
+    async resolve(ref) {
+      assert.equal(ref, 'AISTUDIO_API_KEY')
+      credentialCalls.push('resolve')
+      return { value: fixtureKey, source: 'file' }
+    }
+  }
+  const credentialsFiber = ctx.plugin(FixtureCredentials)
   // Start with both API routes disabled; update through the same event as the Loader.
   const config = { vertexProject: 'fixture-project', vertexLocation: 'global', vertexModels: ['gemini-4-hydrogen'], proxyBypass: '*' }
   let hostFiber, studioFiber, vertexFiber
   try {
-    await Promise.all([typertFiber.inertia, llmFiber.inertia])
+    await Promise.all([typertFiber.inertia, llmFiber.inertia, credentialsFiber.inertia])
     // Use the installed host tools and profile-independent stub services. The
     // registration check must never open the network, read an account, or spawn agy.
     await checkAntigravityDelegation(Context, antigravity, await import(host('@deepseek-ai/dsh-experimental-tool-subagent-oar')))
@@ -114,7 +135,10 @@ async function main() {
     const vertexScope = { project: config.vertexProject, location: config.vertexLocation }
     assert.equal(typeof vertexService?.models, 'function')
     await checkVertexAuthSelection(vertexService, vertexScope, scratch.path)
-    assert.equal(typeof ctx.get('agyAistudio')?.keyStatus, 'function')
+    const studioService = ctx.get('agyAistudio')
+    assert.deepEqual(await studioService.keyStatus(), { status: 'ok', ...credentialStatus })
+    assert.deepEqual(credentialCalls, ['describe'])
+    assert.equal(catalogRequests, 0)
     assert.equal((await vertexService.quotas({ scope: { project: 'another-fixture', location: 'global' } })).status, 'error')
     assert.equal((await vertexService.models(vertexScope)).status, 'error')
 
@@ -122,6 +146,11 @@ async function main() {
     config.aistudioEnabled = true
     ctx.emit('loader/volatile-update', [['vertexEnabled'], ['aistudioEnabled']])
     assert.deepEqual(new Set(providers()), new Set(['aistudio', 'vertex-ai']))
+    const catalog = await studioService.models({ force: true })
+    assert.equal(catalog.status, 'ok', catalog.message)
+    assert.deepEqual(catalog.models.map(row => row.id), ['aistudio-gemini-4-hydrogen'])
+    assert(credentialCalls.includes('resolve'))
+    assert.equal(catalogRequests, 1)
 
     for (const provider of ['aistudio', 'vertex-ai']) {
       const rows = await ctx.llm.listModels(provider)
@@ -156,12 +185,13 @@ async function main() {
     await hostFiber.dispose()
     hostFiber = undefined
     assert.equal(ctx.typert.getPackage(manifest.name, 'host'), undefined)
-    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, Vertex auth selection, Colab, Antigravity registration and OAR mapping, Typert, cleanup, custom failures`)
+    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, AI Studio credential status and catalog, Vertex auth selection, Colab, Antigravity registration and OAR mapping, Typert, cleanup, custom failures`)
   } finally {
     try {
       await vertexFiber?.dispose()
       await studioFiber?.dispose()
       await hostFiber?.dispose()
+      await credentialsFiber.dispose()
       await llmFiber.dispose()
       await typertFiber.dispose()
     } finally {

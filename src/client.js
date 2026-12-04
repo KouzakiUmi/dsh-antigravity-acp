@@ -528,10 +528,13 @@ window.__ModuleLoader__.load({
         : !status ? t('正在读取凭据状态…')
         : status.status !== 'ok' ? t(status.message || msg('无法读取凭据状态。'))
         : status.configured ? t('已配置{masked}', { masked: status.masked ? ` (${status.masked})` : '' }) : t('尚未配置 API key。')
+      const source = new Map([
+        ['file', msg(' 来源：宿主凭据文件。')], ['env', msg(' 来源：宿主环境变量。')],
+        ['project-env', msg(' 来源：项目环境文件。')], ['user-env', msg(' 来源：用户环境文件。')],
+      ]).get(status?.source)
       return h('div', { style: { display: 'grid', gap: '8px' } },
         h('p', { role: 'status', style: { margin: 0 } }, keyStatus,
-          !refDirty && status?.status === 'ok' && status.configured && status.source === 'file' ? t(' 来源：宿主凭据文件。') : null,
-          !refDirty && status?.status === 'ok' && status.configured && status.source === 'env' ? t(' 来源：宿主环境变量。') : null,
+          !refDirty && status?.status === 'ok' && status.configured && source ? t(source) : null,
           !refDirty && status?.status === 'ok' && !status.writable ? t(' 当前凭据来源只读，请在宿主中管理。') : null),
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
           h('input', { type: 'password', value, placeholder: t('输入 Gemini API key'), disabled: locked || busy, autoComplete: 'off',
@@ -896,7 +899,7 @@ window.__ModuleLoader__.load({
       const [aistudioKey, setAistudioKeyStatus] = React.useState(undefined)
       const [keyRevision, setKeyRevision] = React.useState(0)
       const [writingKey, setWritingKey] = React.useState(false)
-      const savedAistudioRef = baseline.current.aistudioCredentialRef || 'AISTUDIO_API_KEY'
+      const savedAistudioRef = baseline.current.aistudioCredentialRef?.trim() || 'AISTUDIO_API_KEY'
       const refDirty = dirtyKeys.includes('aistudioCredentialRef')
       const networkDirty = dirtyKeys.includes('proxyUrl') || dirtyKeys.includes('proxyBypass')
       const studioScopeDirty = refDirty || networkDirty
@@ -951,7 +954,7 @@ window.__ModuleLoader__.load({
           try { result = unwrap(await props.aistudioControl('setKey', { value })) }
           catch { throw new Error(msg('API key 保存失败。')) }
           if (result.status === 'error') {
-            const known = [msg('凭据服务未就绪，无法保存 API key。'), msg('凭据引用名无效，无法保存 API key。')]
+            const known = [msg('凭据服务未就绪，无法保存 API key。'), msg('凭据引用名无效，无法保存 API key。'), msg('AI Studio 凭据设置已变更')]
             throw new Error(known.includes(result.message) ? result.message : msg('API key 保存失败。'))
           }
           if (!alive.current || aistudioScope.current !== scope) return

@@ -5,13 +5,16 @@
  * 与 AgYQuotaService 同口径）。key 安全：setKey 结果不回显值，keyStatus 只返回
  * describe 的掩码视图，错误消息经 redactSensitiveText 脱敏。
  */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
+import { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, vi } from 'vitest'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { AgYAistudioService, AGY_AISTUDIO_SERVICE, AGY_AISTUDIO_INVOCATIONS } from '../src/aistudio/remote.js'
 import type { AistudioAdapter } from '../src/aistudio/adapter.js'
 import type { AistudioUsageResult } from '../src/aistudio/usage.js'
+import * as aistudio from '../src/aistudio/index.js'
+import { createAistudioSettingsBus } from '../src/aistudio/settings-bus.js'
 
 const CATALOG = [
   { id: 'aistudio-gemini-4-neon', name: 'Gemini 4 Neon', inputModalities: ['text'], contextWindow: 1048576, maxOutputTokens: 90_000, contextWindowSource: 'observed',
@@ -26,15 +29,18 @@ interface HostOptions {
   discoverModels?: (force?: boolean) => Promise<unknown[]>
   credentials?: () => CredentialProvider | undefined
   credentialRef?: () => string
+  credentialRevision?: () => number
+  invalidateCredential?: (key?: string) => void
   readUsage?: () => Promise<AistudioUsageResult>
 }
 
 async function openHost(options: HostOptions = {}) {
   const host = new Context()
   const fiber = await host.plugin(AgYAistudioService, {
-    adapter: { discoverModels: options.discoverModels ?? (async () => CATALOG), readUsage: options.readUsage } as unknown as Pick<AistudioAdapter, 'discoverModels'>,
+    adapter: { discoverModels: options.discoverModels ?? (async () => CATALOG), readUsage: options.readUsage, invalidateCredential: options.invalidateCredential } as unknown as Pick<AistudioAdapter, 'discoverModels'>,
     credentials: options.credentials ?? (() => undefined),
     credentialRef: options.credentialRef ?? (() => 'AISTUDIO_API_KEY'),
+    credentialRevision: options.credentialRevision ?? (() => 0),
   })
   return {
     service: host.get(AGY_AISTUDIO_SERVICE) as AgYAistudioService,
@@ -90,7 +96,7 @@ describe('AgYAistudioService 经 Cordis Proxy 调用', () => {
     const host = new Context()
     const fiber = await host.plugin(AgYAistudioService, {
       adapter: { discoverModels: async () => CATALOG } as unknown as Pick<AistudioAdapter, 'discoverModels'>,
-      credentials: () => credentials, credentialRef: () => 'AISTUDIO_API_KEY', log: { warn },
+      credentials: () => credentials, credentialRef: () => 'AISTUDIO_API_KEY', credentialRevision: () => 0, log: { warn },
     })
     try {
       const service = host.get(AGY_AISTUDIO_SERVICE) as AgYAistudioService
@@ -139,6 +145,64 @@ describe('AgYAistudioService 经 Cordis Proxy 调用', () => {
     expect(result.configured).toBe(false)
     expect(result.writable).toBe(false)
     await absent.close()
+  })
+
+  it('reads and writes the same Cordis-tracked credential across fresh caller proxies', async () => {
+    let saved: string | undefined
+    let ref: string | undefined
+    const describeRef = vi.fn(async (_ref: string) => ({ configured: Boolean(saved), writable: true, ...(saved ? { source: 'file', masked: '••••1234' } : {}) }))
+    const resolveRef = vi.fn(async (_ref: string) => saved ? { value: saved, source: 'file' } : undefined)
+    class TestCredentials extends Service {
+      constructor(ctx: Context) { super(ctx, 'credentials') }
+      describe = describeRef
+      resolve = resolveRef
+      async set(_ref: string, value: string) { saved = value }
+    }
+    const host = new Context()
+    try {
+      await host.plugin(LlmRuntime)
+      await host.plugin(TestCredentials)
+      expect(host.get('credentials')).not.toBe(host.get('credentials'))
+      const bus = createAistudioSettingsBus({
+        enabled: () => true, credentialRef: () => ref, modelSettings: () => ({}), proxySettings: () => ({}),
+      })
+      await host.plugin(scope => { scope.provide('antigravityAistudioSettings', bus) })
+      await host.plugin(aistudio)
+      await vi.waitFor(() => expect(host.get('agyAistudio')).toBeDefined())
+      const service = host.get('agyAistudio') as AgYAistudioService
+      expect(await service.keyStatus()).toEqual({ status: 'ok', configured: false, writable: true })
+      expect(await service.setKey({ value: 'fixture-only-1234' })).toEqual({ status: 'ok' })
+      for (ref of [undefined, ' ', ' AISTUDIO_API_KEY ']) {
+        bus.notify()
+        expect(await service.keyStatus()).toEqual({ status: 'ok', configured: true, writable: true, source: 'file', masked: '••••1234' })
+        expect(await service.usage()).toMatchObject({ status: 'ok' })
+      }
+      expect(describeRef.mock.calls.every(([name]) => name === 'AISTUDIO_API_KEY')).toBe(true)
+      expect(resolveRef).toHaveBeenCalledWith('AISTUDIO_API_KEY')
+    } finally { await host.fiber.dispose() }
+  })
+
+  it('rejects late descriptions and writes after a credential binding or reference round trip', async () => {
+    let revision = 0
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const invalidateCredential = vi.fn()
+    const credentials = {
+      describe: async () => { await gate; return { configured: true, writable: true, masked: 'stale-mask' } },
+      set: async () => { await gate },
+    } as unknown as CredentialProvider
+    const { service, close } = await openHost({ credentials: () => credentials, credentialRevision: () => revision, invalidateCredential })
+    try {
+      const status = service.keyStatus()
+      const write = service.setKey({ value: 'old-context-only' })
+      revision += 2
+      release()
+      expect(await status).toEqual({ status: 'error', configured: false, writable: false, message: 'AI Studio 凭据设置已变更' })
+      expect(await write).toEqual({ status: 'error', message: 'AI Studio 凭据设置已变更' })
+      expect(invalidateCredential).not.toHaveBeenCalled()
+      expect(await service.setKey({ value: 'current-context-only' })).toEqual({ status: 'ok' })
+      expect(invalidateCredential).toHaveBeenCalledWith('current-context-only')
+    } finally { await close() }
   })
 
   it('usage 读取注入 adapter 的本地状态，无需生成或写凭据', async () => {

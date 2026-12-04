@@ -6,7 +6,7 @@
 
 | 需要确认 | 如何判断 |
 |---|---|
-| 安装包包含此组件 | 在 DSH 插件页能找到 **Antigravity ACP**（`google-one-antigravity`）。本地预览包 `dsh-google-one-0.3.0-preview.1.tgz` 包含此组件。2026-12-05 核对时 npm `latest` 仍为较早代码的 `0.2.0`，试用本版请按实际 tarball 安装。[本地产物安装](reference.md#本地产物) |
+| 安装包包含此组件 | 在 DSH 插件页能找到 **Antigravity ACP**（`google-one-antigravity`）。本地预览包 `dsh-google-one-0.3.0-preview.2.tgz` 包含此组件。2026-12-05 核对时 npm `latest` 仍为较早代码的 `0.2.0`，试用本版请按实际 tarball 安装。[本地产物安装](reference.md#本地产物) |
 | 宿主可在本机执行 | DSH 的 `subagents` 和 `subprocess` 服务已加载，子进程与工作区位于同一台机器，运行 DSH 的系统用户可访问该目录。父 Agent 还需要使用所选委派工具的权限。独立工具用宿主的 `@deepseek-ai/dsh-tool-subagent`，已有 OAR 的部署也可以走 OAR 工具入口。[已验证的宿主版本](development.md#antigravity-委派验证) |
 | 个人权益由一人使用 | 仅在你独占的 DSH 部署、系统用户和 CLI 登录环境中启用。插件检查可见的调用者与父会话链，拒绝已知的访客输入及无法核实的会话来源。多人共用同一 DSH 所有者账号时，软件无法分辨实际使用者。`singleUser` 由部署者据实设置。多人共用、面向公共请求或使用 SSH 远程子进程的部署应保持组件关闭。 |
 | 官方 CLI 和账号可用 | 用户使用有权访问 Antigravity 的账号，在运行 DSH 的同一系统用户下完成官方 CLI 登录。可用模型和权益取决于官方 CLI 的设置及当前账号。AI Studio 的 API key 和 Vertex AI 的 ADC 分别属于其他组件。 |

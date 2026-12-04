@@ -84,7 +84,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 | 订阅额度 | 逐次确认人工批准后通过 CLI 1.5.22+ 的 `usage --json` 取数。模拟旧版本、缺少额度、意外输出和包含用户标识的 JSON，检查不会执行 prompt、透传自由文本或泄露账号。 |
 | 真实账号与桌面 | 在独占测试账号和临时工作区，分别批准及拒绝一个需请求权限的文件改动，对照实际差异；取消进行中的任务，验证父 Agent 收到的终态。确认独立工具与 OAR 都将结果交回发起它的父 Agent。该项待实机验收。 |
 
-## 0.3.0-preview.1 本地验证
+## 0.3.0-preview.2 本地验证
 
 本地预览包的验收分以下几层。使用隔离宿主或模拟响应的步骤不会消耗个人账号权益。
 
@@ -93,6 +93,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 | 构建与测试 | `npm run check` 执行类型检查、Vitest 及生产构建。`tests/client-interaction.test.ts` 使用真实 React 状态与效果，覆盖凭据缺失和只读、显式 Vertex 检查、四种模式、保留旧路径、跨范围迟到结果、共享代理草稿、按需用量与键盘页签。 |
 | Vertex 凭据边界 | `tests/vertex-adc.test.ts`、`tests/vertex-remote.test.ts` 使用隔离文件与模拟 HTTP/子进程，核对显式来源、获取令牌的行为和状态投影。真实 Google 项目逐一验证四种方式、IAM 与计费权限仍需单独执行。 |
 | Colab 工具 | `tests/colab.test.ts`、`tests/colab-sessions.test.ts` 和 `tests/colab-files.test.ts` 使用模拟运行时验证审批、命名目标、创建与回收、代码执行、文件范围、附件与传输完整性。CLI 命令依据 0.8.0，上游支持 Linux/macOS。真实 Colab 配额、VM 分配、Notebook 输出、文件传输和停止后的资源释放仍需授权账号验收。[Colab 验证范围](colab.md#验证范围) |
+| 本机 Desktop | 在 DSH NEXT 2.0.25-next / Core 0.2.3-alpha.3 的真实设置窗口核对侧栏和页内标题均为 Google One。Vertex 下拉菜单显示四种来源，试选服务账号会显示路径输入、暂停检查未保存的凭据；撤销可恢复原来源。此检查未发起 Google 推理。 |
 | 发行包 | 产物应含五个组件入口、组件元数据与语言文件。用 `npm pack --dry-run --json` 核对文件清单，从实际 tarball 安装到隔离 Profile 才能核实装载。此预览不发布到 npm。 |
 
 ## 0.1.0 历史验证矩阵

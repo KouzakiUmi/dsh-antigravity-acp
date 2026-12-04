@@ -18,10 +18,10 @@
 
 ## 快速开始
 
-本页介绍本地预览版 `0.3.0-preview.1`。2026-12-05 核对 npm 时，`latest` 仍是旧版 `0.2.0`。从含本版改动的源码执行 `npm ci --ignore-scripts`、`npm run check`、`npm pack`，或直接安装本次提供的预览 tarball。[构建与安装](docs/reference.md#本地产物)
+本页介绍本地预览版 `0.3.0-preview.2`。2026-12-05 核对 npm 时，`latest` 仍是旧版 `0.2.0`。从含本版改动的源码执行 `npm ci --ignore-scripts`、`npm run check`、`npm pack`，或直接安装本次提供的预览 tarball。[构建与安装](docs/reference.md#本地产物)
 
 ```console
-dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.1.tgz
+dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.2.tgz
 ```
 
 `web` 是公共 CLI 的示例 Profile。DSH NEXT Desktop 请用目标桌面壳提供的 Desktop CLI 或其插件管理页，重载后在设置中打开 **Google One**。[安装与更新说明](docs/reference.md#安装与更新)

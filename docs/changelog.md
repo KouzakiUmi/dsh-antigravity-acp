@@ -5,6 +5,10 @@
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
 
+## 0.3.0-preview.2 · 2026-12-05 · Desktop 修正
+
+- 修复真实 DSH NEXT 中 AI Studio 页反复提示凭据设置已变更、输入框持续锁定的问题。宿主配置了已有 key 时，凭据状态与目录读取使用同一份生效引用。
+
 ## 0.3.0-preview.1 · 2026-12-05 · 本地预览
 
 - Google One 设置页区分路由注册、凭据可用性和模型目录。AI Studio 显示凭据库状态和只读来源，Vertex AI 可选择自动检测、服务账号 JSON、宿主环境变量或 gcloud ADC。凭据检查由用户触发，只返回受限的诊断字段；改动连接配置后会丢弃旧结果。[设置与迁移](configuration.md#vertex-ai-凭据来源)
