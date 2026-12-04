@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Google Colab",
-    "description": "查询账号剩余计算单元，在指定的现有运行时经审批执行 Python 或 Notebook。"
+    "description": "发现 Colab 运行时、查询计算单元，在指定的命名运行时管理会话、执行 Notebook 和传输文件。"
   }
 }

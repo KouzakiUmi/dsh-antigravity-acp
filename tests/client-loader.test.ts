@@ -195,7 +195,7 @@ describe('browser client module', () => {
   it('设置页按任务分区，只保留 AI Studio / Vertex AI 与通用出网设置', () => {
     const tree = loadCard()({ remote: {} })
     const text = texts(tree).join(' ')
-    for (const label of ['AI Studio', 'Vertex AI', '网络与 CLI']) expect(text).toContain(label)
+    for (const label of ['AI Studio', 'Vertex AI', '共享网络设置']) expect(text).toContain(label)
     expect(text).toContain('出网代理')
     // 额度页、全局模型页签与 ACP / 代理专属分区随两条生成链路一并移除。
     for (const label of ['额度页签', '会话偏好', '运行模式', '代理账户', 'ACP 账户与连接', '套餐额度', '编排（Orchestrator）', '附属功能']) expect(text).not.toContain(label)
@@ -414,6 +414,7 @@ describe('贡献型 remote 的客户端挂载', () => {
       'dsh-google-one#agyAistudio/keyStatus',
       'dsh-google-one#agyAistudio/usage',
       'dsh-google-one#agyVertex/models',
+        'dsh-google-one#agyVertex/authStatus',
       'dsh-google-one#agyVertex/usage',
       'dsh-google-one#agyVertex/quotas',
       'dsh-google-one#agyVertex/pricing',

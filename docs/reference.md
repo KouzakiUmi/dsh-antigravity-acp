@@ -10,22 +10,16 @@
 
 ### npm 包
 
-```console
-# 公共 CLI 的 Web profile 示例
-dsh plugin --profile web add dsh-google-one
+2026-12-05 核对 npm 官方注册表时，`dsh-google-one` 的 `latest` 是 `0.2.0`，对应提交 `317edac`。按包名安装会使用该标签。本地预览版 `0.3.0-preview.1` 单独打包用于验收，本页的双路由设置、Colab 扩展和 Antigravity 委派步骤针对该预览包。[npm 版本记录](https://www.npmjs.com/package/dsh-google-one?activeTab=versions)
 
-# 需要固定版本时
-dsh plugin --profile web add dsh-google-one@0.1.0
-```
-
-更新时通过目标插件管理器选择本包的目标版本，或使用目标 CLI 支持的单包更新方式；先核对该入口的 `plugin --help`。不要用不限定包名的批量更新命令替代一次单插件更新。
+更新时请通过目标插件管理器或目标 CLI 只更新本包，可用 `plugin --help` 查看对应入口。
 
 ### 本地产物
 
-Antigravity 子代理首次随源码提交 `1c9e46c` 加入。已发布的 `v0.1.5` 标签早于该提交。从源码试用时，请在含该提交的干净副本中构建并打包，再在目标 DSH Profile 安装刚生成的文件。首次实现提交沿用了包版本 `0.1.5`，同名 tarball 也可能来自旧标签，请核对包内有 `dist/antigravity/index.js`。[首次实现](https://github.com/KouzakiUmi/dsh-google-one/commit/1c9e46cac0669edd7d70691416ed4e37ba9fbe87) · [构建与本地打包](development.md#构建与本地打包)
+从含预览版改动的源码执行 `npm ci --ignore-scripts`、`npm run check` 和 `npm pack`。安装刚生成的 tarball，或在插件管理器中选择已取得的同版文件。[构建与清单验证](development.md#构建与本地打包)
 
 ```console
-dsh plugin --profile web add ./dsh-google-one-0.1.5.tgz
+dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.1.tgz
 ```
 
 示例使用公共 CLI 的 `web` Profile，文件名以实际打包结果为准。仓库的发布工作流将发布包上传到 npm。
@@ -43,43 +37,42 @@ dsh plugin --profile web add ./dsh-google-one-0.1.5.tgz
 
 ## 第一次连接
 
-使用 Gemini 模型时，打开 **设置 → AI Studio** 或 **设置 → Vertex AI**。两条路由默认关闭，保存开关即注册。
+打开 DSH 设置中的 **Google One**，选择 AI Studio 或 Vertex AI 页签。两条路由默认关闭，保存开关后注册状态显示在标题下。
 
 ### 选择 Google 服务
 
-- **AI Studio**：填 Gemini API key（设置里只存凭据引用名，真实值经宿主凭据接缝解析），保存 `aistudioEnabled` 后点「拉取模型」或「刷新」。用量面板显示此 Host 交给 HTTP 客户端的生成尝试、上游报告的输入 token 和最近限流。窗口为最近一分钟和太平洋时间当天，Host 重启后清空；项目级速率限制见 [AI Studio](https://aistudio.google.com/rate-limit)。
-- **Vertex AI**：在运行 DSH 的主机准备 [ADC](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth)（凭据文件或 gcloud CLI 均可），或直接在设置里填服务账号密钥文件路径，在设置中启用 Vertex AI。项目、区域留空可继承[宿主环境变量](configuration.md#配置清单)。保存后点「拉取模型」，从 [Google Model Garden 的发布商目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list)读取 Gemini 聊天模型，检查新增条目后再次保存。目录读取需要项目允许 ADC 使用 Vertex AI API（含 `serviceusage.services.use`）；拉取不运行推理。实际生成可用性随项目与[区域](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)而变化。「拉取模型」的候选按所选位置裁剪：`global` 提供全部，`us` / `eu` 提供 Flash 线加 Gemini 4，单个区域只提供 2.5 线。生成返回 403 时按上游原话区分——`Access requires an eligible paid billing account` 表示该模型要求合格的付费账单账号，`aiplatform.endpoints.predict` 权限不足则提示授予 `roles/aiplatform.user`。当前走标准 Vertex AI 端点，不支持 Express key。
-- **Colab**：用同包的 [`google-one-colab` 工具组件](colab.md)查询 Compute Units 或经审批执行 Python / Notebook。在 DSH 插件页单独启停，默认关闭，不需要切换或启用任何 Antigravity 模式。
+- **AI Studio** 使用宿主凭据库中的 Gemini API key。已有凭据会显示配置状态及宿主提供的掩码，新 key 通过「保存 key」立即写入。目录成功读取后，勾选模型并保存更改即可在启用的路由中选用。该页展开后显示本 Host 的本地用量和限流。[AI Studio 项目级限制](https://aistudio.google.com/rate-limit)
+- **Vertex AI** 使用所选 Google Cloud 身份、项目和区域。保存配置后，可检查凭据并从 Model Garden 拉取发布商模型。新发现的候选会与已有模型合并到草稿，勾选并保存后可在 `vertex-ai` 路由选用。目录按位置过滤，生成还需项目已启用服务、有相应 IAM 权限并满足该模型的计费条件。[Vertex AI 鉴权](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth) · [Model Garden 发布商目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list) · [生成位置](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)
+- **Colab** 在插件页独立启用。先列出命名会话并查询余额，再把会话名填入组件配置。代码、Notebook、文件传输与运行时管理都使用该名称，对应的操作各自请求批准。[Colab 工具与示例](colab.md)
 - **Antigravity** 由用户在独占的本地 DSH 环境启用。使用与 DSH 相同的系统用户在终端打开官方 `agy` 自行登录，再由父 Agent 用 `subagent_antigravity` 委派工作。已有 OAR 的部署可配置 `antigravity` 别名，指向同一子代理提供方。[启用、登录与 OAR 配置](antigravity.md)
 
 ### 凭据与连接状态
 
-设置页区分「已保存配置」「目录已读取」与「上游报错」三种状态，不用上一次成功状态代表当前仍可用。凭据或项目变化会使旧目录失效并重新读取；拉取失败保留同账户已观测目录。
+| 界面状态 | 已经确认的事实 | 下一步 |
+|---|---|---|
+| 已关闭 / 待保存启用 / 已注册 | 当前路由的已保存开关、草稿或宿主注册表结果 | 要使用该路由，启用并保存。注册状态独立于凭据和模型权限。 |
+| AI Studio 已配置 key | 宿主找到了该引用的凭据 | 读取目录。读取失败时按提示重查凭据或修正引用。 |
+| Vertex 已选定来源 | Host 读取了保存的配置，解析出项目、区域和候选来源 | 点击「检查凭据」尝试取得令牌。切换模式或项目后先保存。 |
+| Vertex 凭据检查通过 | 使用选定来源成功取得了令牌 | 拉取模型，确认目录可读，再启用目标型号。推理权限和区域可用性由实际生成验证。 |
+| 模型目录读取成功 | 账号可读目录，能看到本次返回的候选 | AI Studio 保存选模改动，Vertex AI 保存合并后的草稿。在对话的模型选择器中选用。 |
 
-- AI Studio 的 key 未配置或宿主缺少凭据服务时，即使开关打开也不注册可用模型，报 AUTH 可读态。
-- Vertex AI 的 ADC 不可用时同样报 AUTH，错误里说明检查宿主 PATH 上的 Google Cloud CLI 和应用默认凭据；插件设置中的服务账号密钥，或 `GOOGLE_APPLICATION_CREDENTIALS` 指定的文件不可用时，不切换到默认用户 ADC（见下）。
-- 目录读取与生成是两个阶段：目录能读到不代表该模型在你的项目 / 区域可生成。
+若连接配置已修改，先保存再查询，前一范围尚未返回的结果会丢弃。AI Studio 同一凭据再次读取目录失败时，会保留并标记上次读到的目录。
 
 ### Vertex AI 凭据查找链
 
-`vertexServiceAccountKey` 留空时，按 Google 库的顺序取凭据：
+首次配置可选「自动检测」。若需固定身份，直接选择服务账号 JSON 文件、宿主 `GOOGLE_APPLICATION_CREDENTIALS` 或 gcloud ADC。显式选择的来源失败时，按该来源排查。旧 Profile 若有服务账号路径、未设置模式，会继续按服务账号文件读取；未指定旧路径则使用自动模式。[完整来源表及迁移规则](configuration.md#vertex-ai-凭据来源)
 
-1. 配置的 `vertexServiceAccountKey`（服务账号密钥 JSON 文件路径）；
-2. `GOOGLE_APPLICATION_CREDENTIALS` 指向的凭据文件；
-3. gcloud 默认的 `application_default_credentials.json`（Windows 为 `%APPDATA%\gcloud`，可用 `CLOUDSDK_CONFIG` 覆盖目录）；
-4. 以上文件都不存在或不可用时，调用 `gcloud auth application-default print-access-token`。
-
-凭据文件支持 `authorized_user`（用 refresh token 换 access token）与 `service_account`（用私钥签 JWT 换断言）两种类型；换发在进程内完成，token 只留在内存，不进日志。第 1 步显式配置了密钥时，文件缺失、不可解析或换发失败都直接报 AUTH 可读错误，**不静默退回第 2–4 步**——用户指定了身份来源，换回别的身份会拿到难以排查的权限错误。
+示例：开发机已有可用 gcloud ADC 时，选「gcloud ADC」，填项目、区域并保存。打开此页只读取选择结果；「检查凭据」会代你运行获取令牌的流程，客户端显示成功或失败。若使用环境变量凭据，运行 DSH 的进程必须能看到该变量。更换区域或凭据后，原来的检查结果和旧在途请求失效。
 
 ### 用量、配额与费用估算
 
-Vertex AI 页底部提供三块信息，数据全部由本插件进程获取：
+展开 Vertex AI 页的「查看 Vertex AI 用量与配额」后，面板读取三类信息。收起面板或离开 Vertex AI 页签即停止其定时读取。
 
 - **本地用量**：按模型累计每次响应 `usageMetadata` 里的输入 / 输出 / 思考 token 与请求数，按太平洋日滚动（与 Google 计费日一致），每 30 秒自动刷新；Host 重启后归零。429 会记录配额指标、限额 ID 与限额值（如上游提供），以及建议等待时间。
 - **配额限额**：通过 Service Usage API（`consumerQuotaMetrics`）读取 `aiplatform.googleapis.com` 的每模型 RPM / TPM / 每日 token 限额，并读取该项目最近 1 小时内各时间序列的最新 Cloud Monitoring 采样。每条采样单独标注区域及时间，不是小时总量、剩余额度或跨项目合计。Google 未导出时以控制台为准。刷新失败时保留同一配置的上次成功结果。
 - **费用估算**：把本地累计 token 乘以 Billing Catalog 中 Vertex AI 的标准在线文本单价（服务 ID `C7E2-9256-1C43`）。缺少单价或上游 token 统计的模型不按零计入，合计不全时明确标为部分估算。估算值**不是账单**：不含批量 / 缓存 / Priority / Flex / 长上下文等价目，也不含合同折扣与汇率差异。价格目录首次获取需下载约一万条 SKU（可能耗时数分钟），之后在本机缓存 24 小时（`~/.cache/dsh-google-one/vertex-pricing.json`）。
 
-AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的同样是本 Host 进程的请求数与上游报告的输入 token，并在 429 时展示上游返回的配额详情。两边的统计都只覆盖本插件发出的请求，不是项目总量。
+展开「查看 AI Studio 用量」可查看当前 key 由此 DSH Host 发出的生成尝试数、上游报告的输入 token 和最近一次 429。Host 重启会清空本地统计，服务端限额与项目账务请到 Google 控制台核对。[AI Studio 用量](https://aistudio.google.com/usage) · [项目限额](https://aistudio.google.com/rate-limit)
 
 ## 模型目录与请求项
 
@@ -139,7 +132,7 @@ AI Studio 没有官方配额 API；AI Studio 页的本地用量面板统计的�
 |---|---|---|
 | 模型选择器里没有本插件 | 两条路由开关都关闭，或 Client / remote 未装载 | 在设置页开启 AI Studio 或 Vertex AI 并保存；确认 Host 与 Client 同版本，开发时核对 `$mount` 与依赖，避免让贡献型 remote 等待自身。 |
 | `AUTH`（AI Studio） | 凭据服务缺席、引用名不对或 key 未配置 | 核对 `aistudioCredentialRef` 指向的凭据是否存在；宿主需装载凭据 provider（如 `dsh-credentials-local`）。日志不要附 key。 |
-| `AUTH`（Vertex AI） | ADC 不可用，或显式文件路径、格式或有效性有问题 | 检查路径是否为完整的 `service_account` JSON（含 `private_key`）、宿主 PATH 上是否有 `gcloud`；显式密钥不可用时不会退回 ADC。 |
+| `AUTH`（Vertex AI） | 所选来源无法取得令牌 | 在 Vertex AI 页确认生效项目、区域与来源。文件模式核对 Host 可读的 JSON 绝对路径，环境模式核对宿主进程的环境变量，gcloud 模式核对同一系统用户的 ADC 与 gcloud 可执行文件。保存后重新检查凭据。 |
 | `FORBIDDEN`（Vertex AI 403） | 账单账号不合格，或缺少 `roles/aiplatform.user` | 按错误文案区分：前者改用合格的付费账单账号，后者在 IAM 里补权限。上游原话不进入错误消息。 |
 | `INVALID_MODEL` | 模型未配置、映射目标无效或上游 404 | 在设置页重新拉取目录并选择可用型号；核对 `modelOverrides.target` 是否指向存在的 ID。 |
 | `UNSUPPORTED_MODALITY` | 请求里带了图片块 | 两条路由首期只支持文本；先把图片转成文本。 |

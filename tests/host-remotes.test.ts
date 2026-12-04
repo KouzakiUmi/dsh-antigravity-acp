@@ -17,7 +17,7 @@ it('registers AI Studio and Vertex settings descriptors together on the producti
     expect(contribution.face).toBe('host')
     expect(contribution.invocations.map(x => `${x.namespace}/${x.method}`).sort()).toEqual([
       'agyAistudio/keyStatus', 'agyAistudio/models', 'agyAistudio/setKey', 'agyAistudio/usage',
-      'agyVertex/models', 'agyVertex/pricing', 'agyVertex/quotas', 'agyVertex/usage',
+      'agyVertex/authStatus', 'agyVertex/models', 'agyVertex/pricing', 'agyVertex/quotas', 'agyVertex/usage',
     ])
     await host.dispose()
     expect(unregister).toHaveBeenCalledOnce()

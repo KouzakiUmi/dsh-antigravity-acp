@@ -6,7 +6,7 @@ import type { FileAttachmentRef, SaveFileStreamAttachment } from '@deepseek-ai/d
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { assertSupportedJsonSchema, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
-import { createTools } from '../src/colab/index.js'
+import { createTools, type Config } from '../src/colab/index.js'
 import { parseUsage } from '../src/colab/usage.js'
 import { ColabRunError, createCliRunner, OUTPUT_BYTES, type CliRequest } from '../src/colab/runner.js'
 import { readNotebook } from '../src/colab/notebook.js'
@@ -23,7 +23,7 @@ function context(cwd?: string, signal = new AbortController().signal): ToolRunCo
   return { agent: { session: { header: { cwd } } }, callId: 'fixture-call', signal } as unknown as ToolRunContext
 }
 
-function fixtures(outcome: ApprovalOutcome | undefined = 'allowed-once') {
+function fixtures(outcome: ApprovalOutcome | undefined = 'allowed-once', overrides: Partial<Config> = {}) {
   const request = vi.fn(async (): Promise<ApprovalOutcome> => outcome ?? 'unavailable')
   const approval = { request }
   const saveFileStream = vi.fn(async ({ data, name }: SaveFileStreamAttachment) => {
@@ -37,7 +37,7 @@ function fixtures(outcome: ApprovalOutcome | undefined = 'allowed-once') {
     const marker = call.stdin?.match(/__DSH_COLAB_[0-9a-f]+__/)?.[0]
     return { stdout: marker ? `answer=42\n[Image saved to: /private/temp]\nAuthorization: secret\n${marker}ok\n` : '', truncated: false }
   })
-  return { request, saveFileStream, runner, tools: createTools(config, { runner, approval: () => approval, attachments: () => ({ saveFileStream }) }) }
+  return { request, saveFileStream, runner, tools: createTools({ ...config, ...overrides }, { runner, approval: () => approval, attachments: () => ({ saveFileStream }) }) }
 }
 
 describe('Colab usage and approval', () => {
@@ -115,6 +115,73 @@ describe('Colab usage and approval', () => {
 })
 
 describe('Colab execution contracts', () => {
+  it('loads a workspace Python file only after approval; sends UTF-8 code and obeys both time budgets', async () => {
+    const work = await mkdtemp(join(await realpath(tmpdir()), 'test-colab-script-'))
+    try {
+      const file = join(work, 'train.py')
+      const source = 'print("训练")'
+      const f = fixtures('allowed-once', { idleTimeoutSeconds: 300, executionTimeoutSeconds: 180 })
+      f.request.mockImplementationOnce(async () => { await writeFile(file, source); return 'allowed-once' })
+      const output = await f.tools.execute.execute({ script: 'train.py' }, context(work))
+      expect(output).toMatchObject({ status: 'completed' })
+      expect(f.request).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringContaining('workspace Python script "train.py"') }))
+      const execution = f.runner.mock.calls[1]![0]
+      expect(execution.args).toContain('--timeout=180')
+      expect(execution.budgetMs).toBe(180000)
+      expect(execution.stdin).toContain(Buffer.from(source).toString('base64'))
+      const shorter = fixtures('allowed-once', { executionTimeoutSeconds: 4000, idleTimeoutSeconds: 300 })
+      await shorter.tools.execute.execute({ script: 'train.py' }, context(work))
+      expect(shorter.runner.mock.calls[1]![0]).toMatchObject({ budgetMs: 4000000, args: expect.arrayContaining(['--timeout=300']) })
+      await writeFile(file, Buffer.alloc(32 * 1024 + 1))
+      await expect(f.tools.execute.execute({ script: 'train.py' }, context(work))).rejects.toThrow('32 KiB')
+      await writeFile(file, Buffer.from([0xf7, 0xff]))
+      await expect(f.tools.execute.execute({ script: 'train.py' }, context(work))).rejects.toThrow('UTF-8')
+      for (const input of [{ script: '../train.py' }, { script: 'train.py', code: 'print(1)' }, { script: 'model.pkl' }]) {
+        await expect(f.tools.execute.execute(input, context(work))).rejects.toThrow()
+      }
+    } finally { await rm(work, { force: true, recursive: true }) }
+  })
+
+  it('does not spawn for invalid local and idle timeout settings in programmatic callers', async () => {
+    for (const options of [{ executionTimeoutSeconds: 0 }, { executionTimeoutSeconds: 43_201 }, { idleTimeoutSeconds: Number.NaN }, { idleTimeoutSeconds: 1.5 }]) {
+      const f = fixtures('allowed-once', options)
+      await expect(f.tools.execute.execute({ code: 'print(1)' }, context())).rejects.toThrow('timeout')
+      expect(f.runner).not.toHaveBeenCalled()
+    }
+  })
+
+  it('verifies silent Notebook completion using a private trailing cell and removes it from the returned file', async () => {
+    const dir = await mkdtemp(join(await realpath(tmpdir()), 'test-colab-cells-'))
+    try {
+      const input = { ...nb, cells: [{ cell_type: 'markdown', id: 'first', metadata: {}, source: 'Notes' },
+        { ...nb.cells[0]!, source: 'x = 1' }, { ...nb.cells[0]!, id: 'last', source: 'y = x + 1' }] }
+      await writeFile(join(dir, 'original.ipynb'), JSON.stringify(input))
+      const signal = context().signal
+      const prepared = await prepareExecution({ notebook: 'original.ipynb', parts: ['original.ipynb'] }, dir, dir, signal)
+      const copy = JSON.parse(await readFile(join(dir, 'input.ipynb'), 'utf8'))
+      expect(copy.cells).toHaveLength(4)
+      const capture = vi.fn(async ({ data }: SaveFileStreamAttachment) => {
+        const chunks = []
+        for await (const chunk of data) chunks.push(chunk)
+        const json = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        expect(json.cells).toHaveLength(3)
+        expect(JSON.stringify(json)).not.toContain(prepared.probe!.marker)
+        return { attachmentId: 'opaque', name: 'n.ipynb', bytes: 1 } as FileAttachmentRef
+      })
+      const collect = async () => {
+        await writeFile(join(dir, 'input_output.ipynb'), JSON.stringify(copy))
+        return collectArtifacts(dir, true, { saveFileStream: capture }, signal, prepared.probe)
+      }
+      expect(await collect()).toMatchObject({ status: 'unverified', artifactIssue: false })
+      copy.cells[3].outputs.push({ output_type: 'stream', name: 'stdout', text: [prepared.probe!.marker, '\n'] })
+      expect(await collect()).toMatchObject({ status: 'completed', artifactIssue: false })
+      copy.cells[2].outputs.push({ output_type: 'error', ename: 'ValueError', evalue: 'secret', traceback: ['secret'] })
+      expect(await collect()).toMatchObject({ status: 'python-error', failedCell: 3, errorType: 'ValueError' })
+      copy.cells[2].outputs[0].ename = 'PrivateCustomClass'
+      expect(await collect()).toMatchObject({ errorType: 'PythonError' })
+      expect(capture).toHaveBeenCalledTimes(4)
+    } finally { await rm(dir, { force: true, recursive: true }) }
+  })
   it('keeps wrapper helpers independent of notebook variables', async () => {
     const { stdin } = await prepareExecution({ code: 'compile = 3' }, '', undefined, context().signal)
     expect(stdin).toMatch(/\b(_dsh_b_[0-9a-f]+)\.exec\(\1\.compile\(/)
@@ -171,6 +238,28 @@ describe('Colab execution contracts', () => {
     await expect(f.tools.execute.execute({ code: 'raise ValueError()' }, context())).resolves.toMatchObject({ status: 'python-error' })
     f.runner.mockResolvedValueOnce({ stdout: 'Version: 0.8.0', truncated: false }).mockResolvedValueOnce({ stdout: 'no marker', truncated: true })
     await expect(f.tools.execute.execute({ code: 'print(1)' }, context())).resolves.toMatchObject({ status: 'unverified', truncated: true })
+  })
+
+  it('recovers a source-matching Notebook from a confirmed failed exit, never reporting completed', async () => {
+    const work = await mkdtemp(join(await realpath(tmpdir()), 'test-colab-partial-'))
+    try {
+      await writeFile(join(work, 'job.ipynb'), JSON.stringify(nb))
+      const f = fixtures()
+      for (const scenario of ['missing', 'unrelated', 'partial', 'python error']) {
+        f.runner.mockResolvedValueOnce({ stdout: 'Version: 0.8.0', truncated: false }).mockImplementationOnce(async call => {
+          expect(call.collectAfterFailedExit).toBe(true)
+          const copy = JSON.parse(await readFile(join(call.cwd, 'input.ipynb'), 'utf8'))
+          if (scenario === 'unrelated') copy.cells[0].source = "print('some other file')"
+          if (scenario === 'python error') copy.cells[0].outputs = [{ output_type: 'error', ename: 'ValueError', evalue: 'private' }]
+          if (scenario !== 'missing') await writeFile(join(call.cwd, 'input_output.ipynb'), JSON.stringify(copy))
+          return { stdout: 'private upstream diagnostic', truncated: false, exitCode: 1 }
+        })
+        const result = f.tools.execute.execute({ notebook: 'job.ipynb' }, context(work))
+        if (scenario === 'missing' || scenario === 'unrelated') await expect(result).rejects.toThrow('without a recoverable Notebook')
+        else await expect(result).resolves.toMatchObject({ cliExitCode: 1, stdout: '', artifacts: [{ name: 'colab-output.ipynb' }],
+          ...(scenario === 'partial' ? { status: 'unverified' } : { status: 'python-error', failedCell: 1, errorType: 'ValueError' }) })
+      }
+    } finally { await rm(work, { force: true, recursive: true }) }
   })
 
   it('passes a clean private notebook copy, returns error/artifact facts, and preserves the original', async () => {
@@ -235,6 +324,18 @@ describe('Colab execution contracts', () => {
 })
 
 describe('Colab subprocess seam', () => {
+  it('exposes a failed CLI exit only when explicitly collecting a Notebook from a quiescent process', async () => {
+    const exit = { exitCode: 1, signal: null }
+    const waitForExit = vi.fn(async () => true)
+    const spawn = () => ({ done: Promise.resolve(exit), waitForExit, terminate() {}, collected: {},
+      stdin: undefined, stdout: undefined, stderr: undefined, control: undefined }) satisfies SubprocessHandle
+    const run = createCliRunner({ spawn })
+    const request = { executable, cwd: tmpdir(), args: ['--auth=adc', 'exec'], budgetMs: 1000, signal: context().signal }
+    await expect(run(request)).rejects.toThrow('Colab CLI failed (1)')
+    await expect(run({ ...request, collectAfterFailedExit: true })).resolves.toMatchObject({ exitCode: 1 })
+    waitForExit.mockResolvedValueOnce(false)
+    await expect(run({ ...request, collectAfterFailedExit: true })).rejects.toThrow('exit could not be confirmed')
+  })
   it('retains files and blocks subsequent calls when the local range cannot be confirmed', async () => {
     const f = fixtures()
     f.runner.mockResolvedValueOnce({ stdout: 'Version: 0.8.0', truncated: false })
@@ -263,7 +364,7 @@ describe('Colab subprocess seam', () => {
     const keepEventLoop = setTimeout(() => {}, 100)
     try {
       const run = createCliRunner({ spawn })({ executable, args: ['--auth=adc', 'exec'], cwd: tmpdir(),
-        stdin: 'print(1)', budgetMs: cause === 'local timeout' ? 5 : 1_000, signal: controller.signal, remoteExecution: true })
+        stdin: 'print(1)', budgetMs: cause === 'local timeout' ? 5 : 1_000, signal: controller.signal, remoteExecution: true, collectAfterFailedExit: true })
       if (cause === 'caller cancellation') controller.abort()
       const prefix = cause === 'local timeout' ? 'local time limit' : 'cancelled locally'
       await expect(run).rejects.toThrow(new RegExp(`${prefix}.*Remote execution may still be running`))

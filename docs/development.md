@@ -11,10 +11,10 @@
 | [`src/index.ts`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/index.ts) | Cordis apply / dispose；**只把即时配置投影成设置总线**（`antigravityAistudioSettings` / `antigravityVertexSettings`），不注册生成路由、不 spawn 任何进程、不持有登录态 |
 | [`src/adapter/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/adapter/) | 两条 HTTP 路由共用的模型目录策略、显示名整理、退役表、标准 Gemini 请求构造（`gemini-payload.ts`）、参数能力表（`gemini-control-policy.ts`）、工具 schema 净化（`gemini-tools.ts`）与请求项归一（`request-options.ts`） |
 | [`src/aistudio/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/aistudio/) | AI Studio 独立 provider（默认关闭，组件行 `google-one-aistudio`）：Gemini API key 鉴权（经宿主 credentials 接缝）、`/v1beta/models` 实时发现、标准 Gemini REST payload、`aistudio` 路由、设置总线与本地用量计量 |
-| [`src/vertex/`](../src/vertex/) | 标准 Vertex AI（默认关闭，组件行 `google-one-vertex`）：ADC 查找链（显式服务账号密钥 → `GOOGLE_APPLICATION_CREDENTIALS` → gcloud 默认 ADC 文件 → `gcloud auth application-default print-access-token`）、宿主环境变量回退、发布商目录读取、按位置裁剪候选、按项目与区域路由、403 分类、replay 校验 |
+| [`src/vertex/`](../src/vertex/) | Vertex AI 模型路由。按保存的 `vertexAuthMode` 选身份，`agyVertex.authStatus` 提供配置观测与显式令牌检查。该路由还负责目录发现、区域过滤、生成、用量、配额与计价。 |
 | [`src/proxy/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/proxy/) | 只剩端点无关的 Gemini HTTP 共享层：`gemini-stream.ts`（SSE 迭代、块组装、usage / finish / 错误码映射）、`gemini-parts.ts`（块与 replay 片段）、`transport.ts`（生成流与普通响应预算）。代理模式本体已移除 |
 | [`src/runtime/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/runtime/) | 通用运行时：宿主错误构造（`llm-error.ts`）、代理环境解析（`proxy-env.ts`）、代理感知 fetch（`proxied-fetch.ts`）、日志脱敏（`redact.ts`）、模型快照（`model-snapshot.ts`） |
-| [`src/colab/`](../src/colab/) | 可单独启停的 Colab Host 组件，使用 DSH 审批、受管子进程和附件服务；同包导出 `./colab` |
+| [`src/colab/`](../src/colab/) | Colab 命名运行时发现与管理、脚本和 Notebook 执行、工作区上传与附件下载。组件按宿主生命周期管理审批与子进程。 |
 | [`src/antigravity/`](../src/antigravity/) | 独立的一次性 ACP 子代理。为一个完整任务准备官方 CLI、创建会话、处理请求及进程退出 |
 | [`src/client.js`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/src/client.js) | 惰性 CommonJS 客户端与设置卡片；无 Node 原生导入。构建时由 [`scripts/client-bundle.mjs`](https://github.com/KouzakiUmi/dsh-google-one/blob/main/scripts/client-bundle.mjs) 把 `@include` 的 [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/client-i18n) 片段内联成单文件 |
 | [`src/client-i18n/`](https://github.com/KouzakiUmi/dsh-google-one/tree/main/src/client-i18n) | 客户端界面 i18n：`core.js`（`t()` / `msg()` 与语言判定）、`en-ui.js`（界面英文字典）、`en-host.js`（Host 固定状态文本的英文字典）；键是中文原文，缺译回落中文。新增文案必须同步字典，`tests/client-i18n.test.ts` 会拦截缺项与占位符不一致 |
@@ -84,6 +84,17 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 | 订阅额度 | 逐次确认人工批准后通过 CLI 1.5.22+ 的 `usage --json` 取数。模拟旧版本、缺少额度、意外输出和包含用户标识的 JSON，检查不会执行 prompt、透传自由文本或泄露账号。 |
 | 真实账号与桌面 | 在独占测试账号和临时工作区，分别批准及拒绝一个需请求权限的文件改动，对照实际差异；取消进行中的任务，验证父 Agent 收到的终态。确认独立工具与 OAR 都将结果交回发起它的父 Agent。该项待实机验收。 |
 
+## 0.3.0-preview.1 本地验证
+
+本地预览包的验收分以下几层。使用隔离宿主或模拟响应的步骤不会消耗个人账号权益。
+
+| 检查 | 已覆盖与仍需实测的范围 |
+|---|---|
+| 构建与测试 | `npm run check` 执行类型检查、Vitest 及生产构建。`tests/client-interaction.test.ts` 使用真实 React 状态与效果，覆盖凭据缺失和只读、显式 Vertex 检查、四种模式、保留旧路径、跨范围迟到结果、共享代理草稿、按需用量与键盘页签。 |
+| Vertex 凭据边界 | `tests/vertex-adc.test.ts`、`tests/vertex-remote.test.ts` 使用隔离文件与模拟 HTTP/子进程，核对显式来源、获取令牌的行为和状态投影。真实 Google 项目逐一验证四种方式、IAM 与计费权限仍需单独执行。 |
+| Colab 工具 | `tests/colab.test.ts`、`tests/colab-sessions.test.ts` 和 `tests/colab-files.test.ts` 使用模拟运行时验证审批、命名目标、创建与回收、代码执行、文件范围、附件与传输完整性。CLI 命令依据 0.8.0，上游支持 Linux/macOS。真实 Colab 配额、VM 分配、Notebook 输出、文件传输和停止后的资源释放仍需授权账号验收。[Colab 验证范围](colab.md#验证范围) |
+| 发行包 | 产物应含五个组件入口、组件元数据与语言文件。用 `npm pack --dry-run --json` 核对文件清单，从实际 tarball 安装到隔离 Profile 才能核实装载。此预览不发布到 npm。 |
+
 ## 0.1.0 历史验证矩阵
 
 0.1.0 本地检查日期：**2026-11-30**（Asia/Hong_Kong，适配 DSH Core `0.2.3-alpha.3` / Cordis `4.2.0-alpha.2` 后复检）。0.1.58 及更早版本的复检日期与范围见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/) 与 [更新记录](changelog.md)；那些条目描述的 ACP / 代理 / 编排 / 附属功能 / 额度药丸已在 0.1.0 移除，不再适用。
@@ -116,7 +127,9 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 node scripts/preview-ui.mjs
 ```
 
-输出 `.local-preview/` 下的设置页静态预览：`settings-ux.html`、`settings-login.html`、`settings-aistudio.html`、`settings-vertex.html`、`settings-vertex-light.html`、`quota-narrow.html`，以及早期命名的 `quota-ui.html` / `proxy-ui.html`。覆盖设置页常驻保存栏、AI Studio 与 Vertex 专属页、窄屏布局；使用真实 Client 和**模拟数据 / hooks**生成静态 HTML，按钮不执行真实操作。状态交互由 `tests/client-interaction.test.ts` 的 React 18 renderer 覆盖，布局另由离线浏览器核验。
+脚本在 `.local-preview/` 生成交互页面。`settings-first-run.html` 使用全新配置，`settings-error.html` 模拟服务失败，`settings-aistudio.html` 和 `settings-vertex.html` 使用已配置的数据，`settings-vertex-light.html` 使用浅色主题。`settings-models.html` 仍可作为 AI Studio 模型页入口。
+
+预览加载本地 React 与构建自 `src/client.js` 的真实组件，模拟 DSH 设置、目录与凭据服务。可操作页签、草稿、保存、模型和用量控件；这些操作只改变预览数据。通过浏览器调整宽度与主题，检查长路径、按钮、键盘焦点及状态提示。Desktop 原生设置壳、真实云身份、项目权限与账单需在各自环境中另行验收。
 
 ### 历史验证记录
 

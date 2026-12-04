@@ -1,14 +1,12 @@
 /**
- * Browser settings section for the Antigravity bundle.
+ * Browser settings section for the Google One bundle.
  * Loaded by DSH ModuleLoader; React is provided by the shell (do not bundle Node).
  *
  * Transport notes (verified against the installed shell contract, not guessed):
  * - `remote.settings.describe()` returns `{ writable, namespaces: [{ ns, value, revision }] }`.
  * - `remote.settings.mutate(entryId, ops, revision)` writes; ops are `{ op: 'set', path, value }`.
- * - `remote.llm.listProviders()` exists. There is **no** `remote.llm.listModels` in the
- *   shell, so the model catalogue cannot be fetched from here; it is surfaced through
- *   the host adapter (see src/adapter/antigravity-adapter.ts) and the plugin's own
- *   settings form instead.
+ * - `remote.llm.listProviders()` reports registration. Each provider exposes its
+ *   own catalog reader through `agyAistudio.models` or `agyVertex.models`.
  *
  * Inject contract (verified against the installed shell, 2026-10-16): each
  * `remote.<namespace>` face is its own injectable service. Reading it without a
@@ -29,15 +27,25 @@ window.__ModuleLoader__.load({
     const VERTEX_MODEL_PATTERN = /^gemini-[a-z0-9](?:[a-z0-9.-]{0,119}[a-z0-9])?$/u
     /** Settings namespace projected from Config's volatile fields in src/settings.ts. */
     const ENTRY_ID = 'google-one'
+    const VERTEX_AUTH_MODES = [
+      { value: 'auto', label: msg('自动检测') }, { value: 'service-account', label: msg('服务账号 JSON 文件') },
+      { value: 'environment', label: msg('宿主 GOOGLE_APPLICATION_CREDENTIALS') }, { value: 'gcloud', label: msg('gcloud ADC') },
+    ]
+    const VERTEX_AUTH_SOURCES = {
+      'service-account': msg('服务账号 JSON 文件'), environment: msg('宿主 GOOGLE_APPLICATION_CREDENTIALS'),
+      'adc-file': msg('本机默认 ADC 文件'), gcloud: msg('gcloud ADC'),
+    }
+    const VERTEX_CONNECTION_FIELDS = ['vertexProject', 'vertexLocation', 'vertexAuthMode', 'vertexServiceAccountKey', 'proxyUrl', 'proxyBypass']
     /** Live fields owned by this card; ordinary fields stay in the host config editor. */
     const FIELDS = [
-      { key: 'aistudioEnabled', group: 'aistudio', checkbox: true, label: msg('使用 AI Studio'), hint: msg('独立 Gemini API 路由；需配置 API key 凭据引用。') },
-      { key: 'aistudioCredentialRef', group: 'aistudio', label: msg('AI Studio 凭据引用名'), placeholder: 'AISTUDIO_API_KEY', hint: msg('环境变量名；真实值经宿主凭据接缝解析，不存入设置。') },
-      { key: 'vertexEnabled', group: 'vertex', checkbox: true, label: msg('使用 Vertex AI'), hint: msg('独立模型路由，使用宿主已有的 Google 应用默认凭据（ADC）。') },
+      { key: 'aistudioEnabled', group: 'aistudio', checkbox: true, label: msg('使用 AI Studio'), hint: msg('启用并保存后，可在对话的模型选择器中使用已勾选的 AI Studio 模型。') },
+      { key: 'aistudioCredentialRef', group: 'aistudio', label: msg('AI Studio 凭据引用名'), placeholder: 'AISTUDIO_API_KEY', hint: msg('宿主用于查找 API key 的名称，可沿用 AISTUDIO_API_KEY。') },
+      { key: 'vertexEnabled', group: 'vertex', checkbox: true, label: msg('使用 Vertex AI'), hint: msg('启用并保存后，可在对话的模型选择器中使用已勾选的 Vertex AI 模型。') },
       { key: 'vertexProject', group: 'vertex', label: msg('Google Cloud 项目'), placeholder: 'example-project' },
       { key: 'vertexLocation', group: 'vertex', label: msg('Vertex AI 区域'), placeholder: 'global' },
+      { key: 'vertexAuthMode', group: 'vertex', label: msg('凭据来源'), options: VERTEX_AUTH_MODES },
       { key: 'vertexModels', group: 'vertex', lines: true, hidden: true, label: msg('Vertex AI 模型列表') },
-      { key: 'vertexServiceAccountKey', group: 'vertex', label: msg('服务账号密钥文件路径'), placeholder: '%APPDATA%\\gcloud\\vertex-runner.json', hint: msg('填写宿主上的 JSON 绝对路径（Windows 支持 %APPDATA%）；留空则读宿主的 GOOGLE_APPLICATION_CREDENTIALS，未设置时才走 gcloud 默认凭据。修改系统环境变量后请完全退出并重启 DSH。') },
+      { key: 'vertexServiceAccountKey', group: 'vertex', label: msg('服务账号密钥文件路径'), placeholder: '%APPDATA%\\gcloud\\vertex-runner.json', hint: msg('输入 DSH 宿主上的 JSON 文件绝对路径。Windows 支持 %APPDATA%。') },
       { key: 'proxyUrl', group: 'network', label: msg('出网代理'), placeholder: 'http://127.0.0.1:7890', hint: msg('留空继承宿主代理环境。') },
     ]
 
@@ -310,7 +318,8 @@ window.__ModuleLoader__.load({
         }
         return field.checkbox
           ? h(SwitchField, { key: field.key, field, checked: draft[field.key], disabled, onChange })
-          : h(TextField, { key: field.key, field, value: draft[field.key], disabled, invalid: dirtyKeys.includes(field.key) && field.numeric && !Number.isSafeInteger(draft[field.key]), onChange })
+          : field.options ? h(SelectField, { key: field.key, field, value: draft[field.key], disabled, onChange })
+            : h(TextField, { key: field.key, field, value: draft[field.key], disabled, invalid: dirtyKeys.includes(field.key) && field.numeric && !Number.isSafeInteger(draft[field.key]), onChange })
       }))
     }
     function RetirementBadge({ retiring }) {
@@ -485,7 +494,7 @@ window.__ModuleLoader__.load({
            h('button', { type: 'button', disabled: disabled || visible.length === 0, onClick: () => setVisible(true), style: { ...ACTION, minHeight: '26px', padding: '2px 7px' } }, t(narrowed ? '启用筛选结果' : '全部启用')),
            h('button', { type: 'button', disabled: disabled || visible.length === 0, onClick: () => setVisible(false), style: { ...ACTION, minHeight: '26px', padding: '2px 7px' } }, t(narrowed ? '隐藏筛选结果' : '全部隐藏'))),
         hidden === rows.length
-          ? h('p', { role: 'status', className: 'agy-model-warning' }, t(hiddenWarning || '全部隐藏后，Antigravity 将从模型选择器消失。'))
+          ? h('p', { role: 'status', className: 'agy-model-warning' }, t(hiddenWarning))
           : null,
         visible.length
            ? h('div', { ref: list, role: 'list', className: 'agy-list' }, ...visible.map((row) => h(ModelOverrideRow, {
@@ -499,12 +508,13 @@ window.__ModuleLoader__.load({
      * 写入宿主凭据存储（只写不回显），保存后清空输入框，仅展示 describe 的掩码预览。
      * key 不进设置草稿 / 明文 / 日志；引用名由上方 aistudioCredentialRef 字段决定。
      */
-    function AistudioKeyInput({ status, disabled, onSave }) {
+    function AistudioKeyInput({ status, disabled, refDirty, onSave, onRefresh }) {
       const [value, setValue] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const [message, setMessage] = React.useState('')
+      const locked = disabled || refDirty || status?.status !== 'ok' || !status.writable
       const submit = async () => {
-        if (!value.trim() || busy || disabled) return
+        if (!value.trim() || busy || locked) return
         setBusy(true); setMessage('')
         try {
           await onSave(value)
@@ -514,16 +524,21 @@ window.__ModuleLoader__.load({
           setMessage(error instanceof Error ? error.message : String(error))
         } finally { setBusy(false) }
       }
-      const configured = status?.configured === true
-      const masked = status?.masked
+      const keyStatus = refDirty ? t('请先保存凭据引用名，再写入或检查 API key。')
+        : !status ? t('正在读取凭据状态…')
+        : status.status !== 'ok' ? t(status.message || msg('无法读取凭据状态。'))
+        : status.configured ? t('已配置{masked}', { masked: status.masked ? ` (${status.masked})` : '' }) : t('尚未配置 API key。')
       return h('div', { style: { display: 'grid', gap: '8px' } },
+        h('p', { role: 'status', style: { margin: 0 } }, keyStatus,
+          !refDirty && status?.status === 'ok' && status.configured && status.source === 'file' ? t(' 来源：宿主凭据文件。') : null,
+          !refDirty && status?.status === 'ok' && status.configured && status.source === 'env' ? t(' 来源：宿主环境变量。') : null,
+          !refDirty && status?.status === 'ok' && !status.writable ? t(' 当前凭据来源只读，请在宿主中管理。') : null),
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
-          h('input', { type: 'password', value, placeholder: t('输入 Gemini API key'), disabled: disabled || busy, autoComplete: 'off',
-            'aria-label': t('AI Studio API key'), style: { ...ACTION, flex: 1, minWidth: '200px', minHeight: '32px', boxSizing: 'border-box', background: 'transparent', cursor: disabled ? 'not-allowed' : 'text' },
+          h('input', { type: 'password', value, placeholder: t('输入 Gemini API key'), disabled: locked || busy, autoComplete: 'off',
+            'aria-label': t('AI Studio API key'), style: { ...ACTION, flex: '1 1 180px', minWidth: 0, minHeight: '32px', boxSizing: 'border-box', background: 'transparent', cursor: locked ? 'not-allowed' : 'text' },
             onChange: (event) => setValue(event.target.value), onKeyDown: (event) => { if (event.key === 'Enter') void submit() } }),
-          h('button', { type: 'button', style: PRIMARY, disabled: disabled || busy || !value.trim(), onClick: () => void submit() }, t(busy ? '保存中…' : '保存 key'))),
-        h('p', { role: 'status', style: { margin: 0, fontSize: '11.5px', lineHeight: 1.5, opacity: .7 } },
-          configured ? t('已配置{masked}', { masked: masked ? ` (${masked})` : '' }) : t('尚未配置 API key。')),
+          h('button', { type: 'button', style: PRIMARY, disabled: locked || busy || !value.trim(), onClick: () => void submit() }, t(busy ? '保存中…' : '保存 key')),
+          status?.status === 'error' && onRefresh ? h('button', { type: 'button', style: ACTION, disabled: refDirty || busy, onClick: onRefresh }, t('重查凭据')) : null),
         message ? h('p', { role: 'status', style: { margin: 0, fontSize: '11.5px', lineHeight: 1.5, overflowWrap: 'anywhere' } }, t(message)) : null)
     }
 
@@ -606,19 +621,14 @@ window.__ModuleLoader__.load({
         ].filter(Boolean).join(' · ')))
     }
 
-    function AistudioCredentialPanels({ active, control, credentialRef, status, disabled, onSave }) {
-      const [change, setChange] = React.useState({ revision: 0, busy: false })
-      const save = async (value) => {
-        setChange(prev => ({ revision: prev.revision + 1, busy: true }))
-        try { await onSave(value) } finally { setChange(prev => ({ revision: prev.revision + 1, busy: false })) }
-      }
-      return h(React.Fragment ?? 'div', null,
-        h('section', { 'aria-label': t('API key') },
-          h(SectionHeading, { title: t('API key') }),
-          h('div', { style: PANEL },
-            h('p', { style: { margin: '0 0 10px', fontSize: '11.5px', lineHeight: 1.5, opacity: .66 } }, t('手动输入 Gemini API key，经宿主凭据存储按上方引用名保存；key 不存入设置明文。')),
-            h(AistudioKeyInput, { status, disabled, onSave: save }))),
-        active ? h(AistudioUsagePanel, { key: `${credentialRef}:${change.revision}`, control, credentialChanging: change.busy }) : null)
+    function UsageDisclosure({ active, scopeDirty, label, children }) {
+      const [expanded, setExpanded] = React.useState(false)
+      const id = React.useId()
+      return h('section', null,
+        h('button', { type: 'button', className: 'agy-disclosure', 'aria-label': label, 'aria-expanded': expanded, 'aria-controls': id,
+          onClick: () => setExpanded(previous => !previous) }, label, h('span', { 'aria-hidden': true }, expanded ? '−' : '+')),
+        h('div', { id, hidden: !expanded }, active && expanded
+          ? (scopeDirty ? h('p', { role: 'status' }, t('保存连接设置后可读取用量。')) : children) : null))
     }
 
     function VertexCatalogAction({ readModels, disabled, scopeDirty, scope, mergeModels }) {
@@ -644,7 +654,7 @@ window.__ModuleLoader__.load({
           const added = ids.length ? mergeModels(scope, ids) : undefined
           setState({ busy: false, text: ids.length === 0 ? msg('发布商目录未返回 Gemini 模型。')
             : added === undefined ? undefined
-            : added ? msg('已将 {count} 个模型添加到草稿。') : msg('目录中的模型已在草稿中。'), params: { count: added } })
+            : added ? msg('已读取目录，新增 {count} 个候选。勾选所需模型后保存设置。') : msg('已读取目录，当前模型列表已包含这些候选。'), params: { count: added } })
         } catch {
           if (active.current) setState({ busy: false, text: msg('Vertex AI 目录读取失败，请重试。') })
         } finally { pending.current = false }
@@ -654,7 +664,40 @@ window.__ModuleLoader__.load({
           action: h('button', { type: 'button', style: ACTION, 'aria-busy': state.busy || undefined,
             disabled: !readModels || disabled || scopeDirty || state.busy, onClick: pull }, t('拉取模型')) }),
         scopeDirty || state.text ? h('p', { role: 'status', style: { margin: '0 0 8px', overflowWrap: 'anywhere' } },
-          scopeDirty ? t('请先保存 Vertex AI 项目和区域，再拉取模型。') : t(state.text, state.params)) : null)
+          scopeDirty ? t('请先保存连接设置，再拉取模型。') : t(state.text, state.params)) : null)
+    }
+
+    function VertexAuthStatus({ readAuth, scopeDirty }) {
+      const [report, setReport] = React.useState(null)
+      const [busy, setBusy] = React.useState(null)
+      const sequence = React.useRef(0)
+      const inspect = React.useCallback(async verify => {
+        if (!readAuth || scopeDirty) return
+        const request = ++sequence.current
+        setBusy(verify ? 'verify' : 'select')
+        try {
+          const result = parseVertexAuthResult(unwrap(await withReadDeadline(() => readAuth({ verify }), verify ? 60_000 : 15_000)))
+          if (sequence.current === request) setReport(result)
+        } catch {
+          if (sequence.current === request) setReport({ state: 'error', message: msg('无法读取 Vertex AI 凭据状态。请确认宿主组件版本后重试。') })
+        } finally { if (sequence.current === request) setBusy(null) }
+      }, [readAuth, scopeDirty])
+      React.useEffect(() => {
+        void inspect(false)
+        return () => { ++sequence.current }
+      }, [inspect])
+      const status = scopeDirty ? t('请先保存连接设置，再检查凭据。') : !readAuth ? t('宿主未提供 Vertex AI 凭据检查。')
+        : busy === 'verify' ? t('正在检查凭据…') : busy === 'select' ? t('正在读取凭据状态…') : report?.state === 'verified' ? t('凭据检查通过，已取得访问令牌。')
+        : report?.state === 'selected' ? t('已选定凭据来源，可检查它能否取得访问令牌。')
+        : report?.state === 'error' ? t(report.message || msg('凭据检查失败。')) : t('正在读取凭据状态…')
+      return h('div', { style: { display: 'grid', gap: 8, marginTop: 10 } },
+        !scopeDirty && report?.source ? h('p', { className: 'agy-field-hint' },
+          t('生效项目：{project} · 区域：{location} · 凭据来源：{source}', {
+            project: report.project || t('未设置'), location: report.location || t('未设置'), source: t(VERTEX_AUTH_SOURCES[report.source]),
+          })) : null,
+        h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 } },
+          h('button', { type: 'button', style: ACTION, disabled: scopeDirty || !readAuth || Boolean(busy), onClick: () => inspect(true) }, t('检查凭据')),
+          h('span', { role: 'status', className: 'agy-field-hint' }, status)))
     }
 
     function formatVertexNumber(value) {
@@ -820,7 +863,7 @@ window.__ModuleLoader__.load({
             quotaOk && quota.monitoringMessage ? h('p', { role: 'status', style: { margin: 0, opacity: .7 } }, quota.monitoringMessage) : null)))
     }
 
-    function AntigravitySettingsCard(props) {
+    function GoogleOneSettingsCard(props) {
       React.useSyncExternalStore(subscribeLocale, resolveLocale, resolveLocale)
       const remote = props.remote
       const alive = React.useRef(true)
@@ -851,10 +894,18 @@ window.__ModuleLoader__.load({
       const [aistudioModelBusy, setAistudioModelBusy] = React.useState(false)
       const [aistudioModelMessage, setAistudioModelMessage] = React.useState('')
       const [aistudioKey, setAistudioKeyStatus] = React.useState(undefined)
+      const [keyRevision, setKeyRevision] = React.useState(0)
+      const [writingKey, setWritingKey] = React.useState(false)
       const savedAistudioRef = baseline.current.aistudioCredentialRef || 'AISTUDIO_API_KEY'
-      const aistudioScope = React.useRef({ credentialRef: savedAistudioRef, control: props.aistudioControl, models: 0, key: 0 })
-      if (aistudioScope.current.credentialRef !== savedAistudioRef || aistudioScope.current.control !== props.aistudioControl) {
-        aistudioScope.current = { credentialRef: savedAistudioRef, control: props.aistudioControl, models: 0, key: 0 }
+      const refDirty = dirtyKeys.includes('aistudioCredentialRef')
+      const networkDirty = dirtyKeys.includes('proxyUrl') || dirtyKeys.includes('proxyBypass')
+      const studioScopeDirty = refDirty || networkDirty
+      const vertexScopeDirty = VERTEX_CONNECTION_FIELDS.some(key => dirtyKeys.includes(key))
+      const settingsReady = Boolean(view) && !saving
+      const studioIdentity = JSON.stringify([savedAistudioRef, baseline.current.proxyUrl, baseline.current.proxyBypass, studioScopeDirty])
+      const aistudioScope = React.useRef()
+      if (aistudioScope.current?.identity !== studioIdentity || aistudioScope.current.control !== props.aistudioControl) {
+        aistudioScope.current = { identity: studioIdentity, control: props.aistudioControl, models: 0, key: 0 }
       }
       const scope = aistudioScope.current
       const aistudioModels = aistudioCatalog?.scope === scope ? aistudioCatalog.models : []
@@ -879,33 +930,55 @@ window.__ModuleLoader__.load({
         if (aistudioScope.current !== scope || !scope.control) return
         const request = ++scope.key
         try {
-          const value = unwrap(await scope.control('keyStatus'))
-          if (alive.current && aistudioScope.current === scope && scope.key === request) setAistudioKeyStatus({ scope, value })
-        } catch { /* 状态读取失败不阻断 UI；显示为未知 */ }
+          const value = unwrap(await withReadDeadline(() => scope.control('keyStatus'), 15_000))
+          if (alive.current && aistudioScope.current === scope && scope.key === request) {
+            setAistudioKeyStatus({ scope, value })
+            return value
+          }
+        } catch {
+          if (alive.current && aistudioScope.current === scope && scope.key === request) {
+            setAistudioKeyStatus({ scope, value: { status: 'error', message: msg('无法读取凭据状态。') } })
+          }
+        }
       }, [scope])
       // 手动 key 只写不回显：经 Host credentials.set 写入凭据存储，成功后刷新掩码状态与目录。
       const saveAistudioKey = React.useCallback(async (value) => {
         if (!props.aistudioControl) throw new Error(msg('AI Studio 控制服务不可用：请确认 Host 与 Client 版本一致。'))
-        const result = unwrap(await props.aistudioControl('setKey', { value }))
-        if (result.status === 'error') throw new Error(result.message ?? msg('API key 保存失败。'))
-        if (!alive.current || aistudioScope.current !== scope) return
-        ++scope.models
-        ++scope.key
-        setAistudioCatalog(undefined)
-        setAistudioKeyStatus(undefined)
-        void pullAistudioModels(true)
-        await pullAistudioKeyStatus()
-      }, [props.aistudioControl, scope, pullAistudioKeyStatus, pullAistudioModels])
+        if (aistudioScope.current !== scope || dirty.current.has('aistudioCredentialRef')) return
+        setWritingKey(true)
+        try {
+          let result
+          try { result = unwrap(await props.aistudioControl('setKey', { value })) }
+          catch { throw new Error(msg('API key 保存失败。')) }
+          if (result.status === 'error') {
+            const known = [msg('凭据服务未就绪，无法保存 API key。'), msg('凭据引用名无效，无法保存 API key。')]
+            throw new Error(known.includes(result.message) ? result.message : msg('API key 保存失败。'))
+          }
+          if (!alive.current || aistudioScope.current !== scope) return
+          ++scope.models
+          ++scope.key
+          setKeyRevision(revision => revision + 1)
+          setAistudioCatalog(undefined)
+          setAistudioKeyStatus(undefined)
+          if (!studioScopeDirty) void pullAistudioModels(true)
+          await pullAistudioKeyStatus()
+        } finally { if (alive.current) setWritingKey(false) }
+      }, [props.aistudioControl, scope, studioScopeDirty, pullAistudioKeyStatus, pullAistudioModels])
       React.useEffect(() => {
         setAistudioModelMessage('')
         setAistudioModelBusy(false)
       }, [scope])
       React.useEffect(() => {
-        void pullAistudioKeyStatus()
-        if (draft.aistudioEnabled === true || settingsPage === 'aistudio') void pullAistudioModels(false)
-      }, [settingsPage, draft.aistudioEnabled, pullAistudioModels, pullAistudioKeyStatus])
+        if (!settingsReady || settingsPage !== 'aistudio' || refDirty) return
+        let active = true
+        void pullAistudioKeyStatus().then(key => {
+          if (active && !studioScopeDirty && key?.status === 'ok' && key.configured) void pullAistudioModels(false)
+        })
+        return () => { active = false }
+      }, [settingsReady, settingsPage, refDirty, studioScopeDirty, pullAistudioModels, pullAistudioKeyStatus])
       React.useEffect(() => {
         let current = true
+        setRegistered(undefined)
         Promise.resolve().then(() => remote?.llm?.listProviders?.()).then(unwrap).then((providers) => {
           if (current && alive.current) setRegistered(Array.isArray(providers) ? providers.map(row => row?.id) : null)
         }).catch(() => { if (current && alive.current) setRegistered(null) })
@@ -925,7 +998,7 @@ window.__ModuleLoader__.load({
 
       const mergeVertexModels = (scope, ids) => {
         if (!alive.current || savingRef.current || vertexScope(baseline.current) !== scope
-          || dirty.current.has('vertexProject') || dirty.current.has('vertexLocation')) return undefined
+          || VERTEX_CONNECTION_FIELDS.some(key => dirty.current.has(key))) return undefined
         const existing = vertexModelLines(draftRef.current.vertexModels)
         const merged = [...new Set([...existing, ...ids])]
         const added = merged.length - existing.length
@@ -992,12 +1065,14 @@ window.__ModuleLoader__.load({
           // 只按精确 namespace 匹配：按字段回退会命中别人的配置，而保存用的
           // revision 也必须来自同一份文档（同 profile 的 dsh-proxy 即如此）。
           const found = namespaces.find((item) => item?.ns === ENTRY_ID)
-          setView(found ?? null)
           const current = found?.value && typeof found.value === 'object' ? found.value : {}
           const server = Object.fromEntries(FIELDS.map((field) => [field.key, field.checkbox
             ? (field.defaultChecked ? current[field.key] !== false : current[field.key] === true)
             : field.lines ? (Array.isArray(current[field.key]) ? current[field.key].join('\n') : current[field.key] ?? '')
               : current[field.key] ?? field.defaultValue ?? '']))
+          if (!current.vertexAuthMode) server.vertexAuthMode = current.vertexServiceAccountKey?.trim() ? 'service-account' : 'auto'
+          // The bypass list is not editable here, but external changes affect the connection.
+          server.proxyBypass = current.proxyBypass ?? ''
           // 整份 map 作为一个字段参与脏值比较；规范化后再比，避免键序或
           // 「显式写回默认值」被误判为未保存修改。基线保留服务端原始值（含已退役
           // 家族的键），保存时以它为底，只删已退役键、保留其余键。
@@ -1046,6 +1121,7 @@ window.__ModuleLoader__.load({
             if (retiredOverrideKeys(latest).length === 0) dirty.current.retiredDiscarded = false
           }
           draftRef.current = next
+          setView(found ?? null)
           setDraft(next)
           setDirtyKeys([...dirty.current])
           setConflicts((previous) => [...new Set([...previous.filter((key) => dirty.current.has(key)), ...changed])])
@@ -1136,9 +1212,8 @@ window.__ModuleLoader__.load({
         const ids = vertexModelLines(savedVertexModelLines)
         return ids.length > 0 ? ids : undefined
       }, [savedVertexModelLines])
-      const vertexUsageKey = JSON.stringify([savedVertexScope, savedVertexModels, baseline.current.vertexServiceAccountKey, baseline.current.vertexEnabled, baseline.current.proxyUrl, baseline.current.proxyBypass])
-      const vertexScopeDirty = dirtyKeys.includes('vertexProject') || dirtyKeys.includes('vertexLocation')
-      const connectionSettingsDirty = dirtyKeys.some(key => key === 'proxyUrl' || key === 'proxyBypass')
+      const vertexConnectionKey = JSON.stringify(VERTEX_CONNECTION_FIELDS.map(key => baseline.current[key]))
+      const vertexUsageKey = JSON.stringify([vertexConnectionKey, savedVertexModels, baseline.current.vertexEnabled])
       const discardDraft = () => {
         if (savingRef.current) return
         dirty.current.clear()
@@ -1178,8 +1253,12 @@ window.__ModuleLoader__.load({
       const readonly = !loading && view && !writable
       const saveVisible = dirtyKeys.length > 0 || loading || readonly || conflicts.length > 0 || Boolean(status)
       const routeId = settingsPage === 'vertex' ? 'vertex-ai' : 'aistudio'
-      const routeReady = registered?.includes(routeId) === true
-      const modeColor = routeReady ? '#22c55e' : registered == null ? '#8993a0' : '#ef4444'
+      const enabledField = settingsPage === 'vertex' ? 'vertexEnabled' : 'aistudioEnabled'
+      const routeRegistered = registered?.includes(routeId) === true
+      const routeStatus = dirtyKeys.includes(enabledField) ? (draft[enabledField] ? msg('待保存启用') : msg('待保存关闭'))
+        : !settingsReady ? msg('路由状态未知') : !draft[enabledField] ? msg('已关闭')
+        : registered == null ? msg('路由状态未知') : routeRegistered ? msg('已注册') : msg('路由未注册')
+      const modeColor = routeStatus === '已注册' ? '#22c55e' : routeStatus === '路由未注册' ? '#ef4444' : '#8993a0'
 
       return h('div', { className: 'antigravity-settings-card', style: { padding: '6px 2px 24px', display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '760px', margin: '0 auto', boxSizing: 'border-box', lineHeight: 1.5 } },
         h('header', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
@@ -1187,7 +1266,7 @@ window.__ModuleLoader__.load({
             h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Google One'),
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', opacity: .68 } },
               h(StatusDot, { color: modeColor }),
-              h('span', null, t(routeReady ? '已就绪' : registered == null ? '路由状态未知' : '路由未注册'))))),
+              h('span', { role: 'status' }, pages.find(([id]) => id === settingsPage)[1] + ' · ' + t(routeStatus))))),
         h('div', { role: 'region', 'aria-label': t('设置保存操作'), style: { position: 'sticky', top: 0, zIndex: 20, flexShrink: 0, margin: '-6px -6px 0', padding: '6px 0', display: saveVisible ? 'grid' : 'none', gap: '6px', background: 'var(--dsh-surface, Canvas)' } },
           h('div', { style: { display: 'grid', gap: '6px', padding: '10px 14px', borderRadius: '12px', backdropFilter: 'blur(12px)', border: dirtyKeys.length ? '1px solid rgba(59,130,246,.35)' : '1px solid var(--agy-line)', background: dirtyKeys.length ? 'rgba(59,130,246,.12)' : 'color-mix(in srgb, currentColor 6%, transparent)' } },
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
@@ -1198,7 +1277,6 @@ window.__ModuleLoader__.load({
           conflicts.length ? h('p', { role: 'alert', style: { margin: 0, fontSize: '12px', lineHeight: 1.5, color: 'var(--agy-warn-text, #ca8a04)' } }, t('以下内容已在其他位置更新，已保留你的输入：') + conflicts.map((key) => t(key === OVERRIDES_KEY ? OVERRIDES_LABEL : FIELDS.find((field) => field.key === key)?.label ?? key)).join(t('、'))) : null,
           h(StatusNotice, { status }))),
 
-        connectionSettingsDirty ? h(StatusNotice, { status: { kind: 'busy', text: t('请先保存网络设置，再连接或登录。') } }) : null,
          h('div', { role: 'tablist', 'aria-label': t('设置分页'), className: 'agy-tabs' }, ...pages.map(pageButton)),
 
          h('div', pageProps('aistudio'),
@@ -1206,32 +1284,38 @@ window.__ModuleLoader__.load({
             h(SectionHeading, { title: t('AI Studio') }),
             h('div', { style: PANEL },
               h(SettingsFields, { ...fieldProps, fields: fieldsFor('aistudio') }),
-              h('p', { style: { margin: '8px 0 0', fontSize: '11.5px', lineHeight: 1.5, opacity: .66 } }, t('AI Studio key 走你自己的 GCP 计费，与 agy 订阅额度无关。')))),
-          h(AistudioCredentialPanels, { active: settingsPage === 'aistudio', control: props.aistudioControl,
-            credentialRef: savedAistudioRef,
-            status: aistudioKeyStatus, disabled: editingDisabled || !props.aistudioControl || dirtyKeys.includes('aistudioCredentialRef'), onSave: saveAistudioKey }),
+              h('p', { className: 'agy-field-hint' }, t('AI Studio key 走你自己的 GCP 计费，与 agy 订阅额度无关。')))),
+          h('section', { 'aria-label': t('API key') },
+            h(SectionHeading, { title: t('API key'), description: t('保存 key 会立即写入宿主凭据存储。已有凭据可直接读取模型目录。'),
+              action: h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer', style: ACTION }, t('管理 API key')) }),
+            h('div', { style: PANEL }, h(AistudioKeyInput, { key: savedAistudioRef,
+              status: props.aistudioControl ? aistudioKeyStatus : { status: 'error', message: msg('AI Studio 控制服务不可用：请确认 Host 与 Client 版本一致。') },
+              refDirty, disabled: editingDisabled || !props.aistudioControl, onSave: saveAistudioKey, onRefresh: props.aistudioControl && pullAistudioKeyStatus }))),
           h('section', { 'aria-label': t('AI Studio 模型') },
-            h(SectionHeading, { title: t('AI Studio 模型'),
-              action: h('button', { type: 'button', title: t('刷新 AI Studio 模型目录'), 'aria-label': t('刷新 AI Studio 模型目录'), 'aria-busy': aistudioModelBusy || undefined, style: { ...ACTION, minHeight: '26px', padding: '3px 10px', flex: '0 0 auto', whiteSpace: 'nowrap' }, disabled: aistudioModelBusy || !props.aistudioControl, onClick: () => pullAistudioModels(true) }, t(aistudioModelBusy ? '正在刷新…' : '刷新')) }),
+            h(SectionHeading, { title: t('AI Studio 模型'), description: t('读取目录后，勾选要在模型选择器中显示的模型，再保存设置。'),
+              action: h('button', { type: 'button', 'aria-label': t('刷新 AI Studio 模型目录'), 'aria-busy': aistudioModelBusy || undefined, style: ACTION, disabled: !settingsReady || aistudioModelBusy || writingKey || studioScopeDirty || !props.aistudioControl || (aistudioKeyStatus?.status === 'ok' && !aistudioKeyStatus.configured), onClick: () => pullAistudioModels(true) }, t(aistudioModelBusy ? '正在刷新…' : '读取目录')) }),
+            studioScopeDirty ? h('p', { role: 'status' }, t('请先保存连接设置，再拉取模型。'))
+              : aistudioModelMessage ? h('p', { role: 'status', className: 'agy-field-hint' }, t(aistudioModelMessage),
+                aistudioCatalog?.scope === scope ? ' ' + t('仍显示上次读取的目录。') : null)
+              : aistudioCatalog?.scope === scope ? h('p', { role: 'status', className: 'agy-field-hint' }, t('已从当前凭据读取 {count} 个模型。', { count: aistudioModels.length })) : null,
             h(ModelOverrideList, { rows: aistudioRows, overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
-              emptyHint: '暂无模型。请先配置 API key，再刷新目录。', hiddenWarning: '全部隐藏后，AI Studio 将从模型选择器消失。' }),
-            aistudioModelMessage ? h('p', { role: 'status', style: { fontSize: '11.5px', lineHeight: 1.5, opacity: .66, margin: '6px 0 0', overflowWrap: 'anywhere' } }, t(aistudioModelMessage)) : null)),
+              emptyHint: aistudioCatalog?.scope === scope ? msg('当前目录没有可显示的聊天模型。') : msg('配置凭据后可读取模型目录。'), hiddenWarning: '全部隐藏后，AI Studio 将从模型选择器消失。' })),
+          h(UsageDisclosure, { active: settingsPage === 'aistudio', scopeDirty: studioScopeDirty, label: t('查看 AI Studio 用量') },
+            h(AistudioUsagePanel, { key: studioIdentity + keyRevision, control: props.aistudioControl, credentialChanging: writingKey }))),
 
          h('div', pageProps('vertex'),
           h('section', { 'aria-label': 'Vertex AI' },
             h(SectionHeading, { title: 'Vertex AI', action: settingsPage === 'vertex' ? h('a', { href: 'https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth', target: '_blank', rel: 'noopener noreferrer', style: ACTION }, t('配置 ADC')) : null }),
-              h('div', { style: PANEL }, h(SettingsFields, { ...fieldProps, fields: fieldsFor('vertex') }),
-                h('p', { className: 'agy-field-hint', style: { margin: '8px 0 0' } }, t('项目和区域留空时，优先读取 GOOGLE_CLOUD_*，其次读取 VERTEXAI_*；区域未设置时使用 global。')))),
-          h('section', { 'aria-label': t('网络与 CLI') },
-            h(SectionHeading, { title: t('网络与 CLI'), description: t('AI Studio 与 Vertex AI 出网共用这里的代理设置；留空继承宿主代理环境。') }),
-            h('div', { style: PANEL },
-              h(SettingsFields, { ...fieldProps, fields: fieldsFor('network') }))),
+              h('div', { style: PANEL }, h(SettingsFields, { ...fieldProps, fields: fieldsFor('vertex').filter(field => field.key !== 'vertexServiceAccountKey' || draft.vertexAuthMode === 'service-account') }),
+                h('p', { className: 'agy-field-hint', style: { margin: '8px 0 0' } }, t('项目和区域留空时，优先读取 GOOGLE_CLOUD_*，其次读取 VERTEXAI_*；区域未设置时使用 global。')),
+                settingsReady && settingsPage === 'vertex' ? h(VertexAuthStatus, { key: vertexConnectionKey + vertexScopeDirty,
+                  readAuth: props.readVertexAuth, scopeDirty: vertexScopeDirty }) : null)),
           h('section', { 'aria-label': t('Vertex AI 模型') },
              h(VertexCatalogAction, { key: `${vertexUsageKey}:${vertexScopeDirty}`, readModels: props.readVertexModels,
                scope: savedVertexScope, scopeDirty: vertexScopeDirty, disabled: editingDisabled, mergeModels: mergeVertexModels }),
             h(ModelOverrideList, { rows: vertexModelRows(draft.vertexModels), overrides: draft[OVERRIDES_KEY], disabled: editingDisabled, onEdit: editOverride, showEffort: false,
               emptyHint: '点击「拉取模型」从 Vertex AI 目录添加模型。', hiddenWarning: '全部隐藏后，Vertex AI 将从模型选择器消失。' })),
-          settingsPage === 'vertex' ? h(VertexUsagePanel, {
+          h(UsageDisclosure, { active: settingsPage === 'vertex', scopeDirty: vertexScopeDirty, label: t('查看 Vertex AI 用量与配额') }, h(VertexUsagePanel, {
             key: vertexUsageKey,
             active: settingsPage === 'vertex',
             readUsage: props.readVertexUsage,
@@ -1239,7 +1323,11 @@ window.__ModuleLoader__.load({
             readPricing: props.readVertexPricing,
             scopeJson: savedVertexScope,
             models: savedVertexModels,
-          }) : null),
+          }))),
+        h('details', { style: PANEL },
+          h('summary', { style: SUMMARY }, t('共享网络设置')),
+          h('p', { className: 'agy-field-hint' }, t('AI Studio 与 Vertex AI 共用此代理。保存后，目录与请求使用新设置。')),
+          h(SettingsFields, { ...fieldProps, fields: fieldsFor('network') })),
       )}
 
     const PANEL = { padding: '12px 14px', borderRadius: '12px', border: '1px solid color-mix(in srgb, currentColor 12%, transparent)', background: 'color-mix(in srgb, currentColor 4%, transparent)' }
@@ -1406,6 +1494,25 @@ window.__ModuleLoader__.load({
       invocation: { kind: 'direct' }, parameters: [{ name: 'scope', wire: 'scope', source: 'json', codec: strictCodec(`${CLIENT_PACKAGE}#AgYVertexModelsRequest`, parseVertexModelsRequest) }],
       result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexModelsResult`, parseVertexModelsResult),
     }
+    function parseVertexAuthRequest(value) {
+      if (!value || typeof value.verify !== 'boolean' || Object.keys(value).length !== 1) throw new TypeError('Invalid AgYVertexAuthRequest')
+      return { verify: value.verify }
+    }
+    function parseVertexAuthResult(value) {
+      if (!value || !VERTEX_AUTH_MODES.some(option => option.value === value.mode) || !Object.hasOwn(VERTEX_AUTH_SOURCES, value.source)
+        || !['selected', 'verified', 'error'].includes(value.state) || typeof value.project !== 'string' || value.project.length > 128
+        || typeof value.location !== 'string' || value.location.length > 128
+        || (value.message !== undefined && (typeof value.message !== 'string' || value.message.length > 300))
+        || Object.keys(value).some(key => !['mode', 'source', 'project', 'location', 'state', 'message'].includes(key))) throw new TypeError('Invalid AgYVertexAuthResult')
+      return { mode: value.mode, source: value.source, project: value.project, location: value.location, state: value.state,
+        ...(value.message === undefined ? {} : { message: value.message }) }
+    }
+    const AGY_VERTEX_AUTH = {
+      id: `${CLIENT_PACKAGE}#agyVertex/authStatus`, service: 'agyVertex', namespace: 'agyVertex', method: 'authStatus',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: strictCodec(`${CLIENT_PACKAGE}#AgYVertexAuthRequest`, parseVertexAuthRequest) }],
+      result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexAuthResult`, parseVertexAuthResult),
+    }
 
     function parseVertexEmptyRequest(value) {
       if (value === undefined || value === null) return {}
@@ -1555,7 +1662,8 @@ window.__ModuleLoader__.load({
             '.antigravity-settings-card .agy-fold summary::before{content:"▸";font-size:11px;margin-right:6px;display:inline-block;transition:transform .15s ease}',
             '.antigravity-settings-card .agy-fold[open] summary::before{transform:rotate(90deg)}',
              '.antigravity-settings-card :is(button,input,select,textarea,summary,a):focus-visible{outline:2px solid var(--agy-accent);outline-offset:2px}',
-             '.antigravity-settings-card .agy-tab:focus-visible{outline:2px solid var(--agy-accent);outline-offset:-2px}',
+             '.antigravity-settings-card .agy-disclosure{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--agy-line);border-radius:8px;background:var(--agy-surface);color:inherit;font:inherit;cursor:pointer;text-align:start}',
+             '.antigravity-settings-card .agy-tab:focus-visible,.antigravity-settings-card .agy-disclosure:focus-visible{outline:2px solid var(--agy-accent);outline-offset:-2px}',
              '@media (prefers-reduced-motion:reduce){.antigravity-settings-card .agy-switch,.antigravity-settings-card .agy-switch::after,.antigravity-settings-card .agy-fold summary::before{transition:none}}',
             '.antigravity-settings-card button:disabled{cursor:not-allowed;opacity:.45}',
           ].join('')
@@ -1564,6 +1672,11 @@ window.__ModuleLoader__.load({
         }, 'antigravity: scoped control styles')
         const aistudioControl = makeAistudioControlReader(ctx)
         const readVertexModels = makeVertexModelsReader(ctx)
+        const readVertexAuth = request => {
+          const service = ctx.get('remote.agyVertex')
+          if (typeof service?.authStatus !== 'function') throw new Error(msg('宿主未提供 Vertex AI 凭据检查。'))
+          return service.authStatus(request)
+        }
         const readVertexUsage = makeVertexUsageReader(ctx)
         const readVertexQuotas = makeVertexQuotaReader(ctx)
         const readVertexPricing = makeVertexPricingReader(ctx)
@@ -1572,7 +1685,7 @@ window.__ModuleLoader__.load({
         try {
           const mounted = ctx.remote.$mount({
             package: CLIENT_PACKAGE,
-            descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS, AGY_VERTEX_USAGE, AGY_VERTEX_QUOTAS, AGY_VERTEX_PRICING],
+            descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS, AGY_VERTEX_AUTH, AGY_VERTEX_USAGE, AGY_VERTEX_QUOTAS, AGY_VERTEX_PRICING],
           })
           ctx.effect(() => mounted, 'google-one: mount remote')
         } catch (error) {
@@ -1587,9 +1700,9 @@ window.__ModuleLoader__.load({
                   id: 'google-one',
                   order: 42,
                   label: () => 'Google One',
-                  inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels, readVertexUsage, readVertexQuotas, readVertexPricing }),
+                  inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels, readVertexAuth, readVertexUsage, readVertexQuotas, readVertexPricing }),
                 },
-                AntigravitySettingsCard,
+                GoogleOneSettingsCard,
               ),
             ),
           'google-one: settings section',

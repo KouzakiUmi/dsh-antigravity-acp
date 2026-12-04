@@ -2,7 +2,7 @@
 // No Profile or credential is loaded. Google API responses are synthetic; no generation is requested.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const { registerHooks } = require('node:module')
+const { registerHooks, syncBuiltinESMExports } = require('node:module')
 const { tmpdir } = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -113,6 +113,7 @@ async function main() {
     const vertexService = ctx.get('agyVertex')
     const vertexScope = { project: config.vertexProject, location: config.vertexLocation }
     assert.equal(typeof vertexService?.models, 'function')
+    await checkVertexAuthSelection(vertexService, vertexScope, scratch.path)
     assert.equal(typeof ctx.get('agyAistudio')?.keyStatus, 'function')
     assert.equal((await vertexService.quotas({ scope: { project: 'another-fixture', location: 'global' } })).status, 'error')
     assert.equal((await vertexService.models(vertexScope)).status, 'error')
@@ -155,7 +156,7 @@ async function main() {
     await hostFiber.dispose()
     hostFiber = undefined
     assert.equal(ctx.typert.getPackage(manifest.name, 'host'), undefined)
-    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, Colab, Antigravity registration and OAR mapping, Typert, cleanup, custom failures`)
+    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, Vertex auth selection, Colab, Antigravity registration and OAR mapping, Typert, cleanup, custom failures`)
   } finally {
     try {
       await vertexFiber?.dispose()
@@ -167,6 +168,32 @@ async function main() {
       globalThis.fetch = originalFetch
       scratch.remove()
     }
+  }
+}
+
+async function checkVertexAuthSelection(vertex, scope, scratch) {
+  assert.deepEqual(await vertex.authStatus({ verify: false }), { mode: 'auto', source: 'gcloud', state: 'selected', ...scope })
+  // The remote may report a configured source even if its file is missing. A passive
+  // check must never read it, request tokens, or return the local pathname.
+  const fakeCredential = path.join(scratch, 'must-not-read.json')
+  const { readFile } = fs.promises
+  let attempts = 0
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = fakeCredential
+  try {
+    fs.promises.readFile = function (file, ...options) {
+      if (file === fakeCredential) {
+        attempts++
+        throw new Error('Passive Vertex auth selection attempted credential access')
+      }
+      return readFile.call(this, file, ...options)
+    }
+    syncBuiltinESMExports()
+    assert.deepEqual(await vertex.authStatus({ verify: false }), { mode: 'auto', source: 'environment', state: 'selected', ...scope })
+    assert.equal(attempts, 0)
+  } finally {
+    fs.promises.readFile = readFile
+    syncBuiltinESMExports()
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS
   }
 }
 

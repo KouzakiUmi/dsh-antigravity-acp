@@ -8,14 +8,19 @@ export const IMAGE_OUTPUT = 'colab-plot'
 export const SOURCE_LIMIT = 2 * 1024 * 1024
 export const ARTIFACT_LIMIT = 8 * 1024 * 1024
 
-export function notebookParts(path: string): string[] {
+export function workspaceParts(path: string): string[] {
   const parts = path.split(/[\\/]/)
-  if (path.length > 512 || !path.endsWith('.ipynb') || parts.some((part) =>
+  if (path.length > 512 || parts.some((part) =>
     !part || part === '.' || part === '..' || /[\x00-\x1f\x7f:*?"<>|]|[. ]$/.test(part) ||
       /^(?:con|prn|aux|nul|(?:com|lpt)[0-9¹²³]|conin\$|conout\$)(?:\.|$)/i.test(part))) {
-    throw new Error('Use a workspace-relative .ipynb path without links, traversal, or special path components.')
+    throw new Error('Use a workspace-relative path without traversal or special path components.')
   }
   return parts
+}
+
+export function notebookParts(path: string): string[] {
+  if (!path.endsWith('.ipynb')) throw new Error('Use a workspace-relative .ipynb path.')
+  return workspaceParts(path)
 }
 
 async function matchPath(root: string, parts: string[]): Promise<string> {
@@ -55,12 +60,17 @@ async function readRegular(path: string, limit: number, recheck: () => Promise<s
   } finally { await handle.close() }
 }
 
+export async function readWorkspaceFile(cwd: string | undefined, parts: string[], limit: number, signal: AbortSignal): Promise<Buffer> {
+  if (!cwd || !isAbsolute(cwd)) throw new Error('This DSH session has no absolute workspace directory.')
+  const root = await realpath(cwd)
+  const recheck = () => matchPath(root, parts)
+  return readRegular(await recheck(), limit, recheck, signal)
+}
+
 export async function readNotebook(cwd: string | undefined, parts: string[], signal: AbortSignal): Promise<string> {
   if (!cwd || !isAbsolute(cwd)) throw new Error('This DSH session has no absolute workspace directory.')
   try {
-    const root = await realpath(cwd)
-    const recheck = () => matchPath(root, parts)
-    const data = await readRegular(await recheck(), SOURCE_LIMIT, recheck, signal)
+    const data = await readWorkspaceFile(cwd, parts, SOURCE_LIMIT, signal)
     const notebook: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data))
     if (typeof notebook !== 'object' || notebook === null || !('nbformat' in notebook) || notebook.nbformat !== 4 ||
         !('cells' in notebook) || !Array.isArray(notebook.cells)) throw new Error('Not a v4 Notebook.')
@@ -75,7 +85,7 @@ export async function readNotebook(cwd: string | undefined, parts: string[], sig
   }
 }
 
-export async function readArtifact(dir: string, filename: string, signal: AbortSignal): Promise<Buffer | undefined> {
+export async function readArtifact(dir: string, filename: string, signal: AbortSignal, limit = ARTIFACT_LIMIT): Promise<Buffer | undefined> {
   const path = join(dir, filename)
   try { await lstat(path) }
   catch (error) {
@@ -83,7 +93,7 @@ export async function readArtifact(dir: string, filename: string, signal: AbortS
     throw error
   }
   const recheck = () => matchPath(dir, [filename])
-  return readRegular(await recheck(), ARTIFACT_LIMIT, recheck, signal)
+  return readRegular(await recheck(), limit, recheck, signal)
 }
 
 export function imageName(data: Buffer): string | undefined {

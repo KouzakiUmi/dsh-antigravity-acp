@@ -1,4 +1,6 @@
-import { isAbsolute } from 'node:path'
+import { constants } from 'node:fs'
+import { access, realpath, stat } from 'node:fs/promises'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
@@ -20,11 +22,14 @@ export interface CliRequest {
   budgetMs: number
   signal: AbortSignal
   remoteExecution?: boolean
+  /** A Notebook may be written by the CLI's finally block on a failed exit. */
+  collectAfterFailedExit?: boolean
 }
 
 export interface CliResult {
   stdout: string
   truncated: boolean
+  exitCode?: number
 }
 
 export type CliRunner = (request: CliRequest) => Promise<CliResult>
@@ -61,17 +66,37 @@ async function quiesce(handle: SubprocessHandle, terminate: boolean, remote: str
   throw new ColabRunError('Colab local process exit could not be confirmed; temporary files were retained.' + remote, true)
 }
 
+/** Search installed launchers only. Empty and relative PATH segments can refer to an agent workspace. */
+export async function findColabCli(hostPath = process.env.PATH ?? ''): Promise<string> {
+  const windows = process.platform === 'win32'
+  for (const entry of hostPath.split(delimiter)) {
+    const directory = windows ? entry.replace(/^"(.*)"$/, '$1') : entry
+    if (!isAbsolute(directory)) continue
+    const candidate = join(directory, windows ? 'colab.exe' : 'colab')
+    try {
+      const path = await realpath(candidate)
+      if (!(await stat(path)).isFile()) continue
+      await access(path, windows ? constants.R_OK : constants.X_OK)
+      return path
+    } catch { /* Try the next absolute directory in the host's configured PATH. */ }
+  }
+  throw new ColabRunError('Google Colab CLI was not found on the DSH host PATH. Install the supported CLI or set its absolute executable path in the Colab component.')
+}
+
 export function createCliRunner(subprocess: Pick<SubprocessRuntime, 'spawn'>): CliRunner {
+  let discovered: string | undefined
   return async (request) => {
     const deadline = AbortSignal.timeout(request.budgetMs)
     const signal = AbortSignal.any([request.signal, deadline])
-    if (!isAbsolute(request.executable)) throw new ColabRunError('Configure the absolute path to the installed Colab CLI.')
+    signal.throwIfAborted()
+    const executable = request.executable || (discovered ??= await findColabCli())
+    if (!isAbsolute(executable)) throw new ColabRunError('Configure the absolute path to the installed Colab CLI.')
     signal.throwIfAborted()
     let handle: SubprocessHandle | undefined
     let exit: Awaited<SubprocessHandle['done']> | undefined
     try {
       handle = subprocess.spawn({
-        argv: [request.executable, ...request.args], cwd: request.cwd, signal, graceMs: GRACE_MS,
+        argv: [executable, ...request.args], cwd: request.cwd, signal, graceMs: GRACE_MS,
         stdio: { stdin: request.stdin === undefined ? 'ignore' : { data: request.stdin },
           stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
         env: { TMPDIR: request.cwd, TMP: request.cwd, TEMP: request.cwd,
@@ -84,11 +109,13 @@ export function createCliRunner(subprocess: Pick<SubprocessRuntime, 'spawn'>): C
     if (handle) await quiesce(handle, !exit || signal.aborted, remote)
     if (signal.aborted) throw new ColabRunError((deadline.aborted && !request.signal.aborted
       ? 'Colab CLI reached the local time limit.' : 'Colab CLI was cancelled locally.') + remote)
-    if (exit?.exitCode !== 0) throw new ColabRunError(
+    const exitCode = exit?.exitCode
+    const recoverable = typeof exitCode === 'number' && exitCode > 0 && request.collectAfterFailedExit === true
+    if (exitCode !== 0 && !recoverable) throw new ColabRunError(
       (exit ? `Colab CLI failed (${exit.exitCode ?? 'process terminated'}). Check the configured session and existing ADC sign-in.`
         : 'Could not start or complete the Colab CLI. Check the configured executable.') + remote)
     if (!handle) throw new ColabRunError('Colab CLI returned no process handle.')
     const stdout = readStdout(handle)
-    return { stdout: stdout.text, truncated: stdout.lossy }
+    return { stdout: stdout.text, truncated: stdout.lossy, ...(recoverable ? { exitCode } : {}) }
   }
 }

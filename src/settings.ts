@@ -10,6 +10,9 @@ import {
 } from './adapter/model-settings.js'
 import type { GeminiReasoningEffort } from './adapter/model-settings.js'
 
+export const VERTEX_AUTH_MODES = ['auto', 'service-account', 'environment', 'gcloud'] as const
+export type VertexAuthMode = typeof VERTEX_AUTH_MODES[number]
+
 /** 单个模型目录条目上的用户设置；键是 DSH 模型选择器里的模型 ID。 */
 export interface ModelOverride {
   /** 是否出现在 DSH 模型选择器；省略等同启用。停用不删除目录条目，仍可被会话请求。 */
@@ -63,6 +66,8 @@ export interface AntigravityHostConfig {
   vertexProject?: string
   vertexLocation?: string
   vertexModels?: string[]
+  /** Absent in older profiles. Preserve their explicit service-account selection. */
+  vertexAuthMode?: VertexAuthMode
   /**
    * Vertex AI 服务账号密钥文件路径（JSON）。留空走 ADC 查找链
    * （GOOGLE_APPLICATION_CREDENTIALS → gcloud 默认 ADC 文件 → gcloud CLI）。
@@ -73,7 +78,7 @@ export interface AntigravityHostConfig {
 
 // 只有设置卡片自己拥有的字段是即时的；其余普通配置仍走宿主生命周期，
 // 编辑它们等于改插件配置、由宿主重载插件。
-export const LIVE_SETTING_KEYS = ['modelOverrides', 'proxyUrl', 'proxyBypass', 'aistudioEnabled', 'aistudioCredentialRef', 'vertexEnabled', 'vertexProject', 'vertexLocation', 'vertexModels', 'vertexServiceAccountKey'] as const
+export const LIVE_SETTING_KEYS = ['modelOverrides', 'proxyUrl', 'proxyBypass', 'aistudioEnabled', 'aistudioCredentialRef', 'vertexEnabled', 'vertexProject', 'vertexLocation', 'vertexModels', 'vertexAuthMode', 'vertexServiceAccountKey'] as const
 export type LiveSettingKey = typeof LIVE_SETTING_KEYS[number]
 export type AntigravityPluginConfig = Omit<AntigravityHostConfig, LiveSettingKey> & {
   [K in LiveSettingKey]?: AntigravityHostConfig[K] | Volatile<AntigravityHostConfig[K]>
@@ -97,6 +102,7 @@ export function liveHostConfig(config: AntigravityPluginConfig): AntigravityHost
     get vertexProject() { return readSetting(config.vertexProject) },
     get vertexLocation() { return readSetting(config.vertexLocation) },
     get vertexModels() { return readSetting(config.vertexModels) },
+    get vertexAuthMode() { return readSetting(config.vertexAuthMode) },
     get vertexServiceAccountKey() { return readSetting(config.vertexServiceAccountKey) },
   }
 }
@@ -146,5 +152,6 @@ export const Config = Schema.object({
   vertexProject: Schema.string().default('').volatile().description('Google Cloud 项目 ID 或编号，留空读取宿主环境变量'),
   vertexLocation: Schema.string().default('').volatile().description('模型区域，留空读取宿主环境变量，未配置时使用 global'),
   vertexModels: Schema.array(Schema.string()).default([]).volatile().description('Vertex AI 模型选择器中的 Gemini 发布商模型 ID，可从设置页拉取或手动添加'),
-  vertexServiceAccountKey: Schema.string().default('').volatile().description('Vertex AI 服务账号密钥文件路径（JSON）；留空走 ADC 查找链，填写后只使用该密钥、不退回 ADC'),
+  vertexAuthMode: Schema.union(VERTEX_AUTH_MODES).volatile().description('Vertex AI 鉴权方式：自动、服务账号文件、环境变量凭据或 gcloud ADC'),
+  vertexServiceAccountKey: Schema.string().default('').volatile().description('服务账号模式使用的 JSON 文件绝对路径，仅存路径'),
 })

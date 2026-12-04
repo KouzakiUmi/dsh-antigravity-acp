@@ -23,13 +23,14 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 | `modelOverrides` | `{}` | 按模型 ID 设置：`enabled` 决定是否出现在选择器，不填则使用所在路由的默认规则；`effort` 是默认思考档位，`name` 覆盖显示名，`target` 指定上游模型 ID；`contextWindow` / `maxTokens` / `temperature` / `stop` / `reasoningEffort` 是标准 Gemini 请求的逐模型默认值。`reasoningEffort` 按映射型号发送：2.5 线映射为整数 `thinkingBudget`，3.x 及以后发送 `thinkingLevel`，未设置时不带思考字段。只作用于目录已有条目。AI Studio 与 Vertex AI 默认只开 Gemini 4 系，其余默认关可显式设为 `true`；已过官方下线日的 Antigravity 家族从设置列表移除，残留键随保存清理。 |
 | `proxyUrl` | 未设置 | 显式出网代理；留空继承 Host 代理环境，Host 也未配置才直连。AI Studio 与 Vertex AI 两条 HTTP 路由出网都使用它。支持 HTTP / HTTPS CONNECT 与 SOCKS5（`socks5h` 等价 `socks5`），不支持 SOCKS4。 |
 | `proxyBypass` | 未设置 | 兼容既有配置的逗号分隔排除列表，支持域名匹配，不支持 CIDR；始终合并 localhost、127.0.0.1、::1。设置页不提供此控制项。 |
-| `aistudioEnabled` | `false` | AI Studio 独立 provider 开关（保存即注册 / 注销 `aistudio` 路由）。开启后用 Gemini API key 直连 `generativelanguage.googleapis.com/v1beta`。模型目录实时发现（`GET /v1beta/models`，过滤支持 `generateContent` 的文本模型并排除音乐 / TTS / 图像 / 视频等非聊天模态），目录键带 `aistudio-` 前缀；默认仅 Gemini 4 系开启、其余默认关可显式启用，模型表启用项置顶。key 未配置时即使开关打开也不注册可用模型（报 AUTH 可读态）。支持文本流式、工具调用、多轮 history、思考块；图片 / 视频未接入。 |
-| `aistudioCredentialRef` | `AISTUDIO_API_KEY` | AI Studio API key 的凭据引用名（POSIX 环境变量名）。设置只存引用名，真实值经宿主 `credentials` 接缝按操作解析（`ctx.credentials.resolve`），不进设置明文 / 日志 / 客户端响应；鉴权用 `x-goog-api-key` 请求头，key 不进 URL。需宿主装载凭据 provider（如 `dsh-credentials-local`）并把 key 存为该引用名对应的凭据。引用名变化即刷新目录。设置页「AI Studio」Tab 提供手动 key 输入（密码框 + 「保存 key」），经 `agyAistudio.setKey` 写入宿主 credentials（只写不回显），状态只显示掩码预览。 |
+| `aistudioEnabled` | `false` | 保存即注册或注销 `aistudio` 模型路由。设置页显示的「已注册」来自宿主注册表。模型发现另行使用该 key 请求 `GET /v1beta/models`，过滤支持 `generateContent` 的聊天模型。 |
+| `aistudioCredentialRef` | `AISTUDIO_API_KEY` | 供宿主查找 Gemini API key 的引用名。更改名称先保存，随后才能向新引用写 key。「保存 key」立即写入宿主凭据存储，成功后清空输入并重新读取掩码和目录。只读凭据由其宿主管理。模型请求通过 `x-goog-api-key` 头传递实际 key。 |
 | `vertexEnabled` | `false` | 标准 Vertex AI 独立路由开关（保存即注册 / 注销 `vertex-ai` 路由）。 |
 | `vertexProject` | 空 | Google Cloud 项目 ID 或编号。留空按顺序读取 DSH Host 环境变量 `GOOGLE_CLOUD_PROJECT`、`VERTEXAI_PROJECT`。项目需启用 Vertex AI API，ADC 身份需有预测权限。生成请求带 `x-goog-user-project` 头标明项目。 |
 | `vertexLocation` | 空 | 生成位置：`global`、`us`、`eu` 或如 `us-central1`。留空按顺序读取 `GOOGLE_CLOUD_LOCATION`、`VERTEXAI_LOCATION`，均为空才使用 `global`。已有显式配置优先。模型目录按所选位置裁剪：`global` 提供全部，`us` / `eu` 提供 Flash 线加 Gemini 4，单个区域只提供 2.5 线；已有配置中的模型 ID 不会因刷新被删除。 |
 | `vertexModels` | `[]` | 已保存的 Gemini 发布商模型 ID。设置页通过「拉取模型」从 Google 发布商目录补充草稿，不再提供手填框；已有条目保留。保存后，默认只有 Gemini 4 文本对话型号进入选择器；其他对话型号可在列表手动启用。选择器仍使用原始 Google ID；`modelOverrides` 继续使用 `vertex-ai-` 前缀，与 `aistudio-` 的配置键隔离。 |
-| `vertexServiceAccountKey` | 空 | Vertex AI 服务账号密钥文件路径（JSON）。留空走 ADC 查找链；填写后只使用该密钥文件，不静默退回 ADC 或 gcloud——用户指定了身份来源，换回别的身份会拿到难以排查的权限错误。Windows 可粘贴本机盘符绝对路径（允许外层引号、空格和中文），也可用 `%APPDATA%` 等环境变量。路径只存字符串，密钥内容不进设置 / 日志；文件不可解析或换发失败时报 AUTH 可读错误。 |
+| `vertexAuthMode` | 自动检测 | 取值 `auto`、`service-account`、`environment`、`gcloud`。旧配置没有此字段且已有服务账号路径时，沿用 `service-account`。见[四种来源](#vertex-ai-凭据来源)。 |
+| `vertexServiceAccountKey` | 空 | `service-account` 模式使用的 JSON 文件绝对路径。仅在选中此方式时显示，切换来源后保留路径供以后选回。Windows 支持盘符绝对路径及 `%APPDATA%` 展开。设置保存路径，密钥文件在 DSH Host 上读取。 |
 
 示例（不包含 API key、代理密码或账号材料）：
 
@@ -40,20 +41,23 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
   "vertexEnabled": true,
   "vertexProject": "my-gcp-project",
   "vertexLocation": "global",
+  "vertexAuthMode": "auto",
   "proxyUrl": "http://127.0.0.1:7890"
 }
 ```
 
 ### Colab 工具组件
 
-在 DSH「插件」页找到同一个包下的 `google-one-colab`，按需启用（默认关闭）。两个字段在该组件行的普通配置编辑器里修改，不在 Antigravity 设置页：
+在 DSH「插件」页启用 `google-one-colab`（默认关闭），在该组件行的普通配置编辑器中设置以下字段。使用已由同一系统用户配置 ADC 的 Google Colab CLI 0.8.0。
 
 | 字段 | 默认值 | 用途 |
 |---|---|---|
-| `executable` | 空 | 已安装的 Google Colab CLI 0.8.0 的绝对路径。 |
-| `session` | 空 | 一个现有 CLI 会话的精确名称。留空时仅查询 Compute Units。 |
+| `executable` | 空 | 留空会在 Host 的 PATH 中查找已安装的 CLI。也可填写可执行文件的绝对路径。 |
+| `session` | 空 | 留空可列出命名会话和查询 Compute Units。把选中的精确名称填入此字段并保存后，可查看状态、执行代码、传输文件并管理该运行时。创建时在这里填写要分配的新名称。 |
+| `executionTimeoutSeconds` | `120` | 每次代码执行的本地最长等待秒数，范围 15–43,200。 |
+| `idleTimeoutSeconds` | `90` | 执行时等待下一条内核消息的最长秒数，范围 1–43,200。传给 CLI 的数值不超过本地最长等待。 |
 
-详见 [Colab 工具使用说明](colab.md)。
+一次性审批会说明运行时名称、操作及其影响。停用组件后若要释放 VM，请在官方 CLI 检查并主动停止。选取会话、运行工作区脚本、下载产物及释放 VM 的示例见 [Colab 工具使用说明](colab.md)。
 
 ### Antigravity 子代理
 
@@ -73,7 +77,7 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 
 | 变量 | 用途 |
 |---|---|
-| `GOOGLE_APPLICATION_CREDENTIALS` | ADC 凭据文件路径；`vertexServiceAccountKey` 留空时的第一顺位来源。 |
+| `GOOGLE_APPLICATION_CREDENTIALS` | `environment` 模式的指定文件，也参与 `auto` 模式的查找。变量须在 DSH Host 进程的环境中生效。 |
 | `CLOUDSDK_CONFIG` | gcloud 配置目录覆盖，用于定位 `application_default_credentials.json`；未设置时按平台取 `%APPDATA%\gcloud`（Windows）或 `~/.config/gcloud`。 |
 | `GOOGLE_CLOUD_PROJECT` / `VERTEXAI_PROJECT` | `vertexProject` 留空时的项目来源，前者优先。 |
 | `GOOGLE_CLOUD_LOCATION` / `VERTEXAI_LOCATION` | `vertexLocation` 留空时的区域来源，前者优先；都为空用 `global`。 |
@@ -81,9 +85,22 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 | `NO_PROXY` 与小写形式 | Host 代理绕过来源；本机 loopback 始终加入。 |
 | `DSH_HOME` | 模型目录缓存所在宿主目录。 |
 
-### 路径选择顺序
+<a id="路径选择顺序"></a>
 
-**Vertex 凭据：** `vertexServiceAccountKey` → `GOOGLE_APPLICATION_CREDENTIALS` → gcloud 默认 `application_default_credentials.json` → `gcloud auth application-default print-access-token`。凭据文件支持 `authorized_user`（换 refresh token）与 `service_account`（签 JWT 换断言）两种类型；token 只留在内存，不进日志。显式设置字段只接受 `service_account` JSON。设置字段或 `GOOGLE_APPLICATION_CREDENTIALS` 指定的文件不可用时直接报告该来源，不切换到默认用户 ADC；部分联合身份凭据由 gcloud 使用同一路径读取。Windows 修改用户级环境变量后，须完全退出并从已继承新环境的进程重启 DSH；已有宿主不会自动读到新变量。也可直接填宿主路径，例如 `%APPDATA%\gcloud\vertex-runner-credentials\vertex-runner.json`。
+### Vertex AI 凭据来源
+
+选择与运行 DSH Host 的系统用户相符的方式。保存后，Vertex AI 页显示生效项目、区域与候选来源。「检查凭据」显式尝试取得访问令牌。界面只返回来源、目标和结果，后续「拉取模型」才访问发布商目录。[鉴权实现](../src/vertex/adc.ts) · [Google Vertex AI 身份验证指南](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth)
+
+| 界面选项 | `vertexAuthMode` | Host 如何取得凭据 |
+|---|---|---|
+| 自动检测 | `auto` | 优先使用宿主的 `GOOGLE_APPLICATION_CREDENTIALS`，未指定时查找 gcloud 默认 ADC 文件。默认文件缺席时调用 gcloud。已选文件无法读取、内容无效或换发失败时报告错误；支持的联合身份或服务账号模拟类型可委托给 gcloud。 |
+| 服务账号 JSON 文件 | `service-account` | 仅读取 `vertexServiceAccountKey` 指向的 `service_account` JSON。在 Host 内签名、换取访问令牌。文件路径、内容或密钥不可用时报告该来源的错误。 |
+| 宿主 GOOGLE_APPLICATION_CREDENTIALS | `environment` | 使用同名环境变量指向的文件。`authorized_user` 和 `service_account` 可直接换发令牌。需 gcloud 处理的联合身份类型仍沿用同一文件。环境变量缺失或指定文件损坏时，需修复该来源。 |
+| gcloud ADC | `gcloud` | 由同一系统用户预先配置 gcloud 的应用默认凭据。Host 调用 `gcloud auth application-default print-access-token`，子进程清除 `GOOGLE_APPLICATION_CREDENTIALS` 环境覆盖。 |
+
+未设置 `vertexAuthMode` 的旧 Profile 若已有 `vertexServiceAccountKey`，读取时推断为 `service-account`，其余推断为 `auto`。显式选择的模式始终优先，切回先前方式可继续使用保留的路径。Windows 用户更改系统环境变量后，请完全退出 DSH 并从已继承新环境的进程重新启动。
+
+Host 直接使用 `authorized_user` 或 `service_account` JSON 换取令牌时，`token_uri` 须省略或精确为 `https://oauth2.googleapis.com/token`。其他主机、HTTP 地址、额外路径或参数都会被拒绝，换发请求也拒绝重定向。显式 gcloud 模式遵循本机官方 CLI 的配置，应使用由可信 Google Cloud 管理员提供的凭据。[Google OAuth 令牌交换说明](https://developers.google.com/identity/protocols/oauth2/web-server#offline)
 
 **代理：** 非空 `proxyUrl` 使用显式代理；留空按 Host 环境选择。清空字段不是“强制直连”，显式代理失败也不会静默直连。[代理行为与诊断](reference.md#出网代理)
 
@@ -91,14 +108,14 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 
 插件设置跟随 DSH 的「语言」设置：选择中文时显示简体中文，其他语言使用英文。切换语言不修改插件配置，也不清空草稿。自定义 DSH Client 组合须包含 `@deepseek-ai/dsh-client-locale` 才会加载该界面。
 
-页面分为「AI Studio / Vertex AI」两页。AI Studio 与 Vertex AI 各有专属页（开关、凭据引用或项目 / 区域、专属模型表）；Vertex AI 页底部放「网络与 CLI」分组（两条 HTTP 路由共用的 `proxyUrl` / `proxyBypass`）。两条路由的模型表都支持搜索与启停筛选，完整 ID、输入能力、显示名与上游映射在单条详情中编辑。
+Google One 设置页有 AI Studio 和 Vertex AI 两个页签，「共享网络设置」位于两页下方。AI Studio 直接显示读取到的目录，修改启用项或参数才需保存。Vertex AI 将新发现的候选合并到草稿，勾选后点顶部「保存」。未保存的凭据、项目、区域或代理变更会暂停受影响的目录或检查操作，保存后才能使用新的连接配置。
 
-三张模型列表（模型页、AI Studio 页、Vertex AI 页）都将**启用项放在前面**，显示整理后的型号和单独的模型 ID。Gemini 1–3.x 等旧版默认关闭；AI Studio 与 Vertex AI 默认只开 Gemini 4。可手动启用仍在目录里的旧版。图片生成、语音、音乐、视频和向量嵌入等专用型号不出现在聊天列表。
+两张模型表均支持搜索、启用与隐藏筛选。启用项排在前面，默认启用 Gemini 4 聊天型号，目录中仍提供的旧型号可自行开启。完整 ID、显示名与请求参数可在模型详情中查看或编辑。
 
 AI Studio 与 Vertex AI 在模型行的「参数」中显示实际映射模型的 Google GenerateContent 兼容性，文本输入和工具调用，以及已知的上游上下文和输出上限。可设置本地上下文预算、默认输出上限、最多 5 条停止序列，以及当前型号开放的思考深度或温度。保存沿用页面顶部的「保存」；「恢复参数默认」不更改名称、显示开关或模型映射。单次会话请求传入的输出、思考、温度或停止序列优先于对应默认值。
 
 模型改动合并成一份 `modelOverrides` 保存；清空显示名或映射等于移除该字段。已保存但当前目录缺失的聊天模型仍会标注「不在目录」，可搜索或编辑。AI Studio 的键带 `aistudio-` 前缀、Vertex AI 带 `vertex-ai-` 前缀，各自只在对应页出现。Antigravity 家族的「即将下线」来自[官方下线记录](../src/adapter/model-retirement.ts)，与一般「旧版」分开。已过下线日的家族从列表移出，残留键随保存清理，可先撤销；未编辑的其他键保留。
 
-无修改且无状态消息时不显示保存操作区；编辑后出现与其它面板同款的细常驻操作面板，提供保存、未保存计数、撤销与刷新，冲突和结果也在此显示。修改出网代理后先保存，再连接或拉取模型。
+有修改时，顶部保存栏显示待保存数量、撤销操作与冲突。已保存的路由开关决定是否注册，草稿开关显示「待保存启用」或「待保存关闭」。点击「查看 AI Studio 用量」或「查看 Vertex AI 用量与配额」才加载对应面板，收起或离开页签后停止该面板的定时读取。
 
 不提供账户切换、删除目录条目或付费开关：停用只是不列入选择器，已知模型的显示名、上下文容量与路由仍保留。思考强度由 DSH 会话菜单选择，不在此维护第二份独立档位配置。只读 Profile 禁止修改；外部刷新不会覆盖未保存草稿，保存失败保留输入。

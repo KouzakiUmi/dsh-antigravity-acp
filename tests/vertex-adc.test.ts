@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { readVertexAccessToken } from '../src/vertex/adc.js'
+import { describeVertexCredential, readVertexAccessToken } from '../src/vertex/adc.js'
 
 function mockProcess(text = 'fixture-access-token\r\n', exitCode = 0, lossy = false) {
   const handle: SubprocessHandle = {
@@ -16,6 +16,34 @@ function mockProcess(text = 'fixture-access-token\r\n', exitCode = 0, lossy = fa
 }
 
 describe('Vertex ADC subprocess', () => {
+  it('pins an explicit gcloud selection even with both file sources configured', async () => {
+    const service = mockProcess()
+    service.resolveExecutable.mockResolvedValue('/usr/bin/gcloud')
+    const host = { platform: 'linux', home: '/home/fixture', env: { GOOGLE_APPLICATION_CREDENTIALS: '/ignored/env.json' },
+      serviceAccountKey: '/ignored/key.json', mode: 'gcloud' as const }
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const onSource = vi.fn()
+    expect(describeVertexCredential(host)).toEqual({ mode: 'gcloud', source: 'gcloud' })
+    await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch, onSource })).resolves.toBe('fixture-access-token')
+    expect(onSource).toHaveBeenCalledWith('gcloud')
+    expect(service.spawn).toHaveBeenCalledWith(expect.objectContaining({ env: expect.objectContaining({ GOOGLE_APPLICATION_CREDENTIALS: undefined }) }))
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps explicit modes and older profiles distinguishable without opening credentials', async () => {
+    const host = { platform: 'linux', home: '/home/fixture', env: {}, serviceAccountKey: '/ignored/key.json' }
+    expect(describeVertexCredential(host)).toMatchObject({ mode: 'service-account', source: 'service-account' })
+    expect(describeVertexCredential({ ...host, mode: 'auto' })).toMatchObject({ mode: 'auto', source: 'gcloud' })
+    const service = mockProcess()
+    for (const mode of ['environment', 'service-account'] as const) {
+      const selected = { ...host, mode, serviceAccountKey: '' }
+      expect(describeVertexCredential(selected).source).toBe(mode)
+      await expect(readVertexAccessToken(service, new AbortController().signal, undefined, selected))
+        .rejects.toMatchObject({ code: 'AUTH' })
+    }
+    expect(service.resolveExecutable).not.toHaveBeenCalled()
+    expect(service.spawn).not.toHaveBeenCalled()
+  })
   it('uses fixed executable argv and bounded, in-memory collection', async () => {
     const service = mockProcess()
     service.resolveExecutable.mockResolvedValue('/usr/local/bin/gcloud')
@@ -69,7 +97,7 @@ describe('Vertex credentials file', () => {
     } finally { cleanup() }
   })
 
-  it('signs a service_account file and trades the assertion at its token URI', async () => {
+  it('signs a service_account file for the Google OAuth token endpoint', async () => {
     const { dir, cleanup } = workspace()
     try {
       const { privateKey } = generateKeyPairSync('rsa', {
@@ -159,6 +187,52 @@ describe('Vertex credentials file', () => {
         platform: process.platform, home: dir, env: {}, serviceAccountKey: file,
       }, { fetch })).rejects.toMatchObject({ code: 'AUTH', message: expect.stringContaining('服务账号密钥不可用') })
       expect(fetch).not.toHaveBeenCalled()
+      expect(service.spawn).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
+  it('validates the fixed OAuth token URI before exchanging or delegating any credential file', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const service = mockProcess()
+      const fetch = vi.fn<typeof globalThis.fetch>()
+      const file = join(dir, 'adc.json')
+      const host = { platform: process.platform, home: dir, env: { GOOGLE_APPLICATION_CREDENTIALS: file } }
+      const base = { type: 'authorized_user', client_id: 'test', client_secret: 'test', refresh_token: 'test' }
+      const tokenUris = ['http://oauth2.googleapis.com/token', 'https://fixture.invalid/token', 'https://user@oauth2.googleapis.com/token',
+        'https://oauth2.googleapis.com:443/token', 'https://oauth2.googleapis.com/token?arg=1', 'https://oauth2.googleapis.com/token#part',
+        'https://oauth2.googleapis.com/other', '', null, 42]
+      const delegated = { type: 'external_account', token_uri: 'https://fixture.invalid/token' }
+      for (const config of [...tokenUris.map(token_uri => ({ ...base, token_uri })), delegated,
+        { type: 'impersonated_service_account', source_credentials: delegated }]) {
+        writeFileSync(file, JSON.stringify(config))
+        await expect(readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })).rejects.toMatchObject({ code: 'AUTH' })
+      }
+      expect(fetch).not.toHaveBeenCalled()
+      expect(service.resolveExecutable).not.toHaveBeenCalled()
+      expect(service.spawn).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
+  it('rejects broken or redirected default ADC exchanges without retrying via gcloud', async () => {
+    const { dir, cleanup } = workspace()
+    try {
+      const service = mockProcess()
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.redirect('https://fixture.invalid/elsewhere', 307))
+      const host = { platform: process.platform, home: dir, env: { CLOUDSDK_CONFIG: dir } }
+      const file = join(dir, 'application_default_credentials.json')
+      const call = () => readVertexAccessToken(service, new AbortController().signal, undefined, host, { fetch })
+      const base = { type: 'authorized_user', client_id: 'test', client_secret: 'test', refresh_token: 'test' }
+      for (const data of ['{', JSON.stringify({ type: 'unknown' }), JSON.stringify({ ...base, token_uri: 'https://fixture.invalid/token' })]) {
+        writeFileSync(file, data)
+        await expect(call()).rejects.toMatchObject({ code: 'AUTH', message: expect.stringContaining('默认 ADC 文件') })
+      }
+      expect(fetch).not.toHaveBeenCalled()
+      writeFileSync(file, JSON.stringify(base))
+      await expect(call()).rejects.toMatchObject({ code: 'AUTH' })
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(fetch).toHaveBeenCalledWith('https://oauth2.googleapis.com/token', expect.objectContaining({ redirect: 'error' }))
+      expect(service.resolveExecutable).not.toHaveBeenCalled()
       expect(service.spawn).not.toHaveBeenCalled()
     } finally { cleanup() }
   })

@@ -1,61 +1,108 @@
-/**
- * 离线预览夹具：生成设置页的静态 HTML 骨架。
- *
- * 这里**不渲染真实 client 组件**：组件的 hook 序号会随实现变化而漂移，硬编码
- * 夹具每次改组件都要重排（历史上已多次因此失效）。改为输出结构等价的静态骨架，
- * 用于检查布局与样式；真实组件行为由 tests/client-interaction.test.ts 覆盖。
- */
-import { mkdirSync, writeFileSync } from 'node:fs'
+/** Offline DSH host for the production settings plugin. Only RPC data is simulated. */
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { buildClientSource } from './client-bundle.mjs'
 
-const field = (label, value, hint) => `<label style="display:grid;gap:5px;font-size:13px"><span>${label}</span>`
-  + `<input value="${value}" style="padding:9px;border:1px solid #8885;border-radius:8px;background:transparent;color:inherit">`
-  + (hint ? `<span style="font-size:11.5px;opacity:.6">${hint}</span>` : '')
-  + '</label>'
+const require = createRequire(import.meta.url)
+export function writePreviewRuntime(dir) {
+  mkdirSync(dir, { recursive: true })
+  for (const [pkg, file] of [['react', 'react.production.min.js'], ['react-dom', 'react-dom.production.min.js']]) {
+    writeFileSync(join(dir, file), readFileSync(join(dirname(require.resolve(pkg)), 'umd', file)))
+  }
+  writeFileSync(join(dir, 'fixture.js'), '(' + installPreviewHost.toString() + ')()\n')
+  writeFileSync(join(dir, 'plugin.js'), buildClientSource())
+}
 
-const section = (title, body) => `<section style="display:grid;gap:10px"><h3 style="margin:0;font-size:15px">${title}</h3>${body}</section>`
-
-const modelRow = (name, id, enabled) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 2px;border-bottom:1px solid #8883">`
-  + `<span style="font-size:14px">${name}<code style="opacity:.55;font-size:11px;margin-left:6px">${id}</code></span>`
-  + `<input type="checkbox" ${enabled ? 'checked' : ''}></div>`
-
-const settings = `<div style="padding:6px 2px 24px;display:flex;flex-direction:column;gap:14px;max-width:760px;margin:0 auto;line-height:1.5">
-<header style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-  <h2 style="margin:0;font-size:20px;font-weight:700">Google One</h2>
-  <span style="font-size:12px;opacity:.68">● 已就绪</span>
-</header>
-<div style="display:flex;gap:6px;font-size:13px;border-bottom:1px solid #8883;padding-bottom:6px">
-  <span style="padding:4px 10px;border-radius:8px;background:#8881">连接</span>
-  <span style="padding:4px 10px">模型</span><span style="padding:4px 10px">AI Studio</span>
-  <span style="padding:4px 10px">Vertex AI</span><span style="padding:4px 10px">高级</span>
-</div>
-${section('网络与 CLI', field('出网代理', 'http://127.0.0.1:7890', 'AI Studio 与 Vertex AI 出网共用这里的代理设置；留空继承宿主代理环境。'))}
-${section('模型', modelRow('Gemini Flash', 'gemini-3.8-flash', true) + modelRow('Claude Sonnet', 'claude-sonnet-5-5', false))}
-</div>`
-
-const vertexSettings = settings.replace('● 已就绪', '● 已就绪')
-  .replace(/<div style="display:flex;gap:6px[\s\S]*?<\/div>/, `<div style="display:flex;gap:6px;font-size:13px;border-bottom:1px solid #8883;padding-bottom:6px">
-  <span style="padding:4px 10px">连接</span><span style="padding:4px 10px">模型</span>
-  <span style="padding:4px 10px">AI Studio</span>
-  <span style="padding:4px 10px;border-radius:8px;background:#8881">Vertex AI</span><span style="padding:4px 10px">高级</span>
-</div>`)
-  .replace(/<section[\s\S]*?<\/section>/, section('Vertex AI',
-    field('Google Cloud 项目', 'fixture-project')
-    + field('Vertex AI 区域', 'global')
-    + field('服务账号密钥文件路径', '%APPDATA%/gcloud/vertex-runner.json', '填本机绝对路径；留空使用 GOOGLE_APPLICATION_CREDENTIALS。')
-    + section('Gemini 发布商模型 ID', modelRow('4 Hydrogen', 'gemini-4-hydrogen', true) + modelRow('2.5 Flash', 'gemini-2.5-flash', false))))
-
-const aistudioSettings = settings.replace(/<div style="display:flex;gap:6px[\s\S]*?<\/div>/, `<div style="display:flex;gap:6px;font-size:13px;border-bottom:1px solid #8883;padding-bottom:6px">
-  <span style="padding:4px 10px">连接</span><span style="padding:4px 10px">模型</span>
-  <span style="padding:4px 10px;border-radius:8px;background:#8881">AI Studio</span>
-  <span style="padding:4px 10px">Vertex AI</span><span style="padding:4px 10px">高级</span>
-</div>`)
-  .replace(/<section[\s\S]*?<\/section>/, section('AI Studio',
-    field('API key 引用名', 'AISTUDIO_API_KEY', '环境变量名；真实值经宿主凭据接缝解析，不存入设置。')
-    + section('Gemini 发布商模型 ID', modelRow('4 Neon', 'gemini-4-neon', true))))
-
-export { settings, vertexSettings, aistudioSettings }
-export const models = []
-export const aistudioModels = []
-export const injectedStyles = ''
-export const escape = (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
-export const render = () => ''
+function installPreviewHost() {
+  const query = new URLSearchParams(location.search)
+  const language = query.get('lang') || document.documentElement.lang
+  document.documentElement.lang = language
+  if (['light', 'dark'].includes(query.get('theme'))) document.documentElement.dataset.theme = query.get('theme')
+  const noop = () => {}
+  const ids = ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-2.5-flash']
+  const labels = ['Gemini 4 Hydrogen', 'Gemini 4 Neon', 'Gemini 2.5 Flash']
+  const catalog = ids.map((id, index) => ({ id: 'aistudio-' + id, name: labels[index], inputModalities: ['text'] }))
+  const counts = { requests: 3, reportedRequests: 3, inputTokens: 640, outputTokens: 120, reasoningTokens: 20, totalTokens: 780 }
+  const errorMessage = /^zh/.test(language) ? '模拟服务暂时不可用。' : 'Simulated service unavailable.'
+  function attach(registration, container) {
+    const scenario = query.get('scenario') || container.dataset.scenario
+    const configured = scenario !== 'fresh'
+    const fault = scenario === 'failure'
+    let revision = 1
+    const keyRefs = new Set(configured ? ['AISTUDIO_API_KEY'] : [])
+    const settings = { aistudioCredentialRef: 'AISTUDIO_API_KEY', aistudioEnabled: configured,
+      vertexEnabled: configured, vertexProject: configured ? 'demo-project' : '', vertexLocation: 'global',
+      vertexAuthMode: 'auto', vertexModels: configured ? [ids[0]] : [], modelOverrides: {} }
+    const listeners = new Set()
+    const remote = {
+      settings: {
+        describe: async () => ({ writable: true, namespaces: [{ ns: 'google-one', revision, value: structuredClone(settings) }] }),
+        mutate: async (ns, changes, expectedRevision) => {
+          if (ns !== 'google-one' || expectedRevision !== revision) throw Error('Settings revision changed.')
+          for (const { op, path, value } of changes) {
+            if (op !== 'set' || path.length !== 1) throw Error('Unsupported fixture mutation.')
+            settings[path[0]] = structuredClone(value)
+          }
+          revision++
+          for (const listener of listeners) listener(ns)
+          return { ok: true, value: undefined }
+        },
+      },
+      llm: { listProviders: async () => [...(settings.aistudioEnabled ? [{ id: 'aistudio' }] : []), ...(settings.vertexEnabled ? [{ id: 'vertex-ai' }] : [])] },
+      $on: (_event, fn) => { listeners.add(fn); return () => listeners.delete(fn) },
+      $mount: () => noop,
+    }
+    const hasKey = () => keyRefs.has(settings.aistudioCredentialRef)
+    const ai = {
+      keyStatus: async () => ({ status: 'ok', configured: hasKey(), writable: true, ...(hasKey() ? { source: 'store', masked: 'demo…1234' } : {}) }),
+      setKey: async () => { keyRefs.add(settings.aistudioCredentialRef); return { status: 'ok' } },
+      models: async () => fault ? { status: 'error', models: [], message: errorMessage }
+        : { status: 'ok', models: hasKey() ? catalog : [] },
+      usage: async () => !hasKey() ? { status: 'unconfigured' } : fault ? { status: 'error' }
+        : { status: 'ok', pacificDay: '2026-12-05', since: '2026-12-05T00:00:00Z', minute: counts, today: counts, minuteTruncated: false,
+          models: [{ model: ids[0], minute: counts, today: counts }] },
+    }
+    const vertex = {
+      authStatus: async ({ verify }) => ({ mode: settings.vertexAuthMode, source: 'adc-file', project: settings.vertexProject, location: settings.vertexLocation,
+        state: fault && verify ? 'error' : verify ? 'verified' : 'selected', ...(fault && verify ? { message: errorMessage } : {}) }),
+      models: async () => fault ? { status: 'error', message: errorMessage } : { status: 'ok', ids },
+      usage: async () => ({ status: 'ok', today: counts, models: [{ model: ids[0], today: counts }] }),
+      quotas: async () => fault ? { status: 'error', message: errorMessage }
+        : { status: 'ok', fetchedAt: '2026-12-05T00:00:00Z', metrics: [], usage: [] },
+      pricing: async () => ({ status: 'ok', fetchedAt: '2026-12-05T00:00:00Z', models: {} }),
+    }
+    const locale = { getSnapshot: () => ({ active: language }), subscribe: () => noop }
+    const ctx = { locale, remote, effect: fn => fn(), get: name => ({ 'remote.agyAistudio': ai, 'remote.agyVertex': vertex })[name],
+      slots: { inject: (_name, mount) => mount(), register: (slot, Card) => {
+        const tab = query.get('tab') || container.dataset.tab
+        const observer = new MutationObserver(() => {
+          const button = container.querySelector('[role="tab"][id$="-' + (tab === 'vertex' ? 'vertex' : 'aistudio') + '"]')
+          if (button) {
+            observer.disconnect()
+            button.click()
+          }
+        })
+        observer.observe(container, { childList: true, subtree: true })
+        ReactDOM.createRoot(container).render(React.createElement(Card, slot.inject()))
+        return noop
+      } },
+    }
+    registration.factory(id => { if (id === 'react') return React; throw Error('Unexpected preview dependency: ' + id) }).apply(ctx)
+  }
+  window.__ModuleLoader__ = { load: registration => {
+    for (const container of document.querySelectorAll('[data-preview-card]')) attach(registration, container)
+  } }
+}
+export function previewPage({ theme = 'dark', language = 'zh-CN', cards = [{ scenario: 'ready', tab: 'aistudio' }], runtime = './runtime/', comparison = false } = {}) {
+  const layout = comparison ? 'comparison' : 'single'
+  return '<!doctype html><html lang="' + language + '" data-theme="' + theme + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' file:; style-src \'unsafe-inline\'; img-src data:; connect-src \'none\'; form-action \'none\'">'
+    + '<title>Google One</title><style>*{box-sizing:border-box}html{font:14px/1.5 system-ui,sans-serif;color-scheme:dark;--dsh-surface:#20252e;--dsh-text:#e6e9ef;--canvas:#141820}'
+    + 'html[data-theme=light]{color-scheme:light;--canvas:#f3f5f9;--dsh-surface:white;--dsh-text:#222936}body{margin:0;color:var(--dsh-text);background:var(--canvas)}'
+    + 'button,input,select,textarea{font:inherit;color:inherit}.single{margin:auto;max-width:760px}.preview-card{min-width:0;background:var(--dsh-surface);padding:12px}.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;padding:20px}.comparison .preview-card{border-radius:14px}'
+    + '@media(max-width:600px){.comparison{grid-template-columns:1fr}.preview-card{padding:8px}}</style></head><body><main class="' + layout + '">'
+    + cards.map(({ scenario, tab }) => '<section class="preview-card" data-preview-card data-scenario="' + scenario + '" data-tab="' + tab + '"></section>').join('')
+    + '</main>' + ['react.production.min.js','react-dom.production.min.js','fixture.js','plugin.js'].map(file => '<script src="' + runtime + file + '"></script>').join('')
+    + '</body></html>\n'
+}

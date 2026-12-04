@@ -42,7 +42,8 @@ export class VertexAdapter extends LlmAdapter {
   /** A scope transition invalidates prior selections, even if settings later return to the original scope. */
   syncScope(scope = this.scope()): void {
     const settings = this.options.settings
-    const key = JSON.stringify([settings.enabled(), scope.project, scope.location])
+    const key = JSON.stringify([settings.enabled(), scope.project, scope.location,
+      this.options.usageIdentity(), settings.proxySettings()])
     if (key === this.identity || this.disposed) return
     this.generation.abort()
     this.generation = new AbortController()

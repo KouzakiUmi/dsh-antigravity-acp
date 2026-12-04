@@ -8,6 +8,7 @@ import type { VertexUsageResult } from '../src/vertex/usage.js'
 
 describe('Vertex Typert catalog', () => {
   const scope = { project: '', location: '' }
+  const authStatus = vi.fn(async (verify: boolean) => ({ mode: 'auto' as const, source: 'gcloud' as const, project: 'test-project', location: 'global', state: verify ? 'verified' as const : 'selected' as const }))
   const usage = (): VertexUsageResult => ({ status: 'ok', pacificDay: '2026-11-29', since: new Date(0).toISOString(),
     minute: { requests: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, totalTokens: 0, reportedRequests: 0 },
     today: { requests: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, totalTokens: 0, reportedRequests: 0 }, models: [] })
@@ -17,9 +18,13 @@ describe('Vertex Typert catalog', () => {
   it('reads the currently attached Host catalog and returns only validated IDs', async () => {
     const ctx = new Context()
     let catalog: Context['antigravityVertexCatalog']
-    await ctx.plugin(AgYVertexService, { catalog: () => catalog, savedScope: () => scope, usage, quotas, pricing })
+    await ctx.plugin(AgYVertexService, { catalog: () => catalog, savedScope: () => scope, usage, quotas, pricing, authStatus })
     try {
       const service = ctx.get('agyVertex') as AgYVertexService
+      await expect(service.authStatus({ verify: false })).resolves.toMatchObject({ state: 'selected', source: 'gcloud' })
+      await expect(service.authStatus({ verify: true })).resolves.toMatchObject({ state: 'verified' })
+      await expect(service.authStatus({ verify: 'yes' })).rejects.toThrow('AuthRequest')
+      await expect(service.authStatus({ verify: true, token: 'invalid' })).rejects.toThrow('AuthRequest')
       await expect(service.models(scope)).resolves.toMatchObject({ status: 'error' })
       const models = vi.fn(async () => ['gemini-4-neon', 'gemini-4-neon'])
       catalog = { models }
@@ -32,7 +37,7 @@ describe('Vertex Typert catalog', () => {
 
   it('maps an upstream error without returning its message or normalized request metadata', async () => {
     const ctx = new Context()
-    await ctx.plugin(AgYVertexService, { savedScope: () => scope, catalog: () => ({ models: async () => { throw llmError('synthetic sensitive upstream data', 'FORBIDDEN') } }), usage, quotas, pricing })
+    await ctx.plugin(AgYVertexService, { savedScope: () => scope, catalog: () => ({ models: async () => { throw llmError('synthetic sensitive upstream data', 'FORBIDDEN') } }), usage, quotas, pricing, authStatus })
     try {
       const result = await (ctx.get('agyVertex') as AgYVertexService).models(scope)
       expect(result).toMatchObject({ status: 'error', message: expect.stringContaining('serviceusage.services.use') })
@@ -48,7 +53,7 @@ describe('Vertex Typert catalog', () => {
     let release!: (ids: string[]) => void
     const gate = new Promise<string[]>(resolve => { release = resolve })
     const models = vi.fn(() => gate)
-    await ctx.plugin(AgYVertexService, { savedScope: () => saved, catalog: () => ({ models }), usage, quotas, pricing })
+    await ctx.plugin(AgYVertexService, { savedScope: () => saved, catalog: () => ({ models }), usage, quotas, pricing, authStatus })
     try {
       const service = ctx.get('agyVertex') as AgYVertexService
       const expected = { status: 'error', message: expect.stringContaining('配置已变更') }

@@ -1,4 +1,5 @@
-import { vertexCredentialErrorMessage } from './adc.js'
+import { vertexCredentialErrorMessage, type VertexAuthStatus } from './adc.js'
+import { VERTEX_AUTH_MODES } from '../settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -43,6 +44,21 @@ function parsePricingRequest(value: unknown): { refresh?: boolean } {
   if (!isRecord(value)) throw new TypeError('Invalid AgYVertexPricingRequest')
   if (value.refresh !== undefined && typeof value.refresh !== 'boolean') throw new TypeError('Invalid AgYVertexPricingRequest.refresh')
   return { ...(value.refresh === undefined ? {} : { refresh: value.refresh }) }
+}
+
+function parseAuthRequest(value: unknown): { verify: boolean } {
+  if (!isRecord(value) || Object.keys(value).length !== 1 || typeof value.verify !== 'boolean') throw new TypeError('Invalid AgYVertexAuthRequest')
+  return { verify: value.verify }
+}
+
+function parseAuthResult(value: unknown): VertexAuthStatus {
+  if (!isRecord(value) || !VERTEX_AUTH_MODES.some(mode => mode === value.mode)
+    || !['service-account', 'environment', 'adc-file', 'gcloud'].includes(String(value.source))
+    || !['selected', 'verified', 'error'].includes(String(value.state))
+    || typeof value.project !== 'string' || value.project.length > 128 || typeof value.location !== 'string' || value.location.length > 128
+    || (value.message !== undefined && (typeof value.message !== 'string' || value.message.length > 300))
+    || Object.keys(value).some(key => !['mode','source','state','project','location','message'].includes(key))) throw new TypeError('Invalid AgYVertexAuthResult')
+  return value as unknown as VertexAuthStatus
 }
 
 function parseQuotaRequest(value: unknown): VertexQuotaRequest {
@@ -161,6 +177,11 @@ export const AGY_VERTEX_INVOCATIONS: readonly InvocationDescriptor[] = [{
   method: 'pricing', invocation: { kind: 'direct' },
   parameters: [{ name: 'request', wire: 'request', source: 'json', acceptsUndefined: true, codec: { mode: 'strict', typeSymbol: `${PACKAGE_NAME}#AgYVertexPricingRequest`, create: () => ({ parse: parsePricingRequest }) } }],
   result: { mode: 'strict', typeSymbol: `${PACKAGE_NAME}#AgYVertexPricingResult`, create: () => ({ parse: parsePricingResult }) },
+}, {
+  id: `${PACKAGE_NAME}#${AGY_VERTEX_SERVICE}/authStatus`, service: AGY_VERTEX_SERVICE, namespace: AGY_VERTEX_SERVICE,
+  method: 'authStatus', invocation: { kind: 'direct' },
+  parameters: [{ name: 'request', wire: 'request', source: 'json', codec: { mode: 'strict', typeSymbol: `${PACKAGE_NAME}#AgYVertexAuthRequest`, create: () => ({ parse: parseAuthRequest }) } }],
+  result: { mode: 'strict', typeSymbol: `${PACKAGE_NAME}#AgYVertexAuthResult`, create: () => ({ parse: parseAuthResult }) },
 }]
 
 export class AgYVertexService extends TypertRemoteService {
@@ -168,6 +189,7 @@ export class AgYVertexService extends TypertRemoteService {
     catalog(): VertexCatalog | undefined
     savedScope(): SavedScope
     usage(): VertexUsageResult
+    authStatus(verify: boolean): Promise<VertexAuthStatus>
     quotas(request: VertexQuotaRequest): Promise<VertexQuotaResult>
     pricing(refresh: boolean): Promise<VertexPricingResult>
   }) {
@@ -176,6 +198,10 @@ export class AgYVertexService extends TypertRemoteService {
 
   async usage(): Promise<VertexUsageResult> {
     return this._options.usage()
+  }
+
+  async authStatus(request: unknown): Promise<VertexAuthStatus> {
+    return parseAuthResult(await this._options.authStatus(parseAuthRequest(request).verify))
   }
 
   async quotas(request: unknown): Promise<VertexQuotaResult> {

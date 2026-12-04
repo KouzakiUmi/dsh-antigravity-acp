@@ -85,13 +85,14 @@ function provideVertexSettings(ctx: Context, config: AntigravityHostConfig): () 
     modelSettings: () => ({ modelOverrides: config.modelOverrides }),
     proxySettings: () => ({ proxyUrl: config.proxyUrl, proxyBypass: config.proxyBypass }),
     serviceAccountKey: () => config.vertexServiceAccountKey?.trim() || undefined,
+    authMode: () => config.vertexAuthMode,
     subscribe(listener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
   }
   const unprovide = ctx.provide('antigravityVertexSettings', bus)
-  const keys = new Set(['vertexEnabled', 'vertexProject', 'vertexLocation', 'vertexModels', 'vertexServiceAccountKey', 'modelOverrides', 'proxyUrl', 'proxyBypass'])
+  const keys = new Set(['vertexEnabled', 'vertexProject', 'vertexLocation', 'vertexModels', 'vertexAuthMode', 'vertexServiceAccountKey', 'modelOverrides', 'proxyUrl', 'proxyBypass'])
   const unsubscribe = ctx.on('loader/volatile-update', paths => {
     if (!paths.some(([key]) => key !== undefined && keys.has(key))) return
     for (const listener of [...listeners]) listener()

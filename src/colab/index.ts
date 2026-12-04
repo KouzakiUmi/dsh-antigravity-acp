@@ -10,17 +10,21 @@ import { collectArtifacts, parseExecution, prepareExecution, pythonOutcome } fro
 import { IMAGE_OUTPUT, NOTEBOOK_INPUT } from './notebook.js'
 import { ColabRunError, completeStdout, createCliRunner, type CliRunner } from './runner.js'
 import { parseUsage } from './usage.js'
+import { createSessionTools, validSessionName } from './sessions.js'
+import { createFileTools } from './files.js'
 
 export const name = 'google-one-colab'
 export const inject = ['tools', 'subprocess']
 const EXECUTE = 'colab_execute'
-const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
 export const Config = Schema.object({
-  executable: Schema.string().default('').description('Absolute path to the installed Google Colab CLI 0.8.0.'),
-  session: Schema.string().default('').description('A single existing Colab CLI session name. Leave empty to disable execution.'),
+  executable: Schema.string().default('').description('Absolute path to the installed Google Colab CLI 0.8.0. Leave empty to discover the installed CLI on the Host PATH.'),
+  session: Schema.string().default('').description('The only Colab runtime name allowed for execution, file operations and approved lifecycle changes. Leave empty for account usage and discovery.'),
+  executionTimeoutSeconds: Schema.natural().min(15).max(43_200).default(120).description('Maximum local wait for a Colab execution in seconds.'),
+  idleTimeoutSeconds: Schema.natural().min(1).max(43_200).default(90).description('Maximum silence between Colab kernel messages during execution in seconds.'),
 })
-export type Config = ReturnType<typeof Config>
+export type Config = Pick<ReturnType<typeof Config>, 'executable' | 'session'>
+  & Partial<Pick<ReturnType<typeof Config>, 'executionTimeoutSeconds' | 'idleTimeoutSeconds'>>
 
 export interface ToolServices {
   runner: CliRunner
@@ -29,14 +33,26 @@ export interface ToolServices {
   onCleanupFailure?: () => void
 }
 
+export interface ColabToolContext {
+  session: string
+  executable: string
+  runner: CliRunner
+  attachments: ToolServices['attachments']
+  requireSession(): void
+  runExclusive<T>(exec: ToolRunContext, work: (signal: AbortSignal) => Promise<T>): Promise<T>
+  withCli<T>(signal: AbortSignal, work: (dir: string) => Promise<T>): Promise<T>
+  approve(exec: ToolRunContext, toolName: string, reason: string, signal: AbortSignal): Promise<void>
+}
+
 type JsonSchemaNode = ToolDefinition['output']['schema']
 const NUMBER_OR_UNKNOWN: JsonSchemaNode = { oneOf: [{ type: 'number' }, { type: 'null' }] }
 const USAGE_PARAMETERS = { type: 'object', properties: {}, additionalProperties: false } as const
 const EXECUTE_PARAMETERS = {
   type: 'object', additionalProperties: false,
   properties: {
-    code: { type: 'string', description: 'Python source sent over stdin, not a local file path (up to 32 KiB). Supply only one of code or notebook.' },
-    notebook: { type: 'string', description: 'Workspace-relative path to a v4 .ipynb (up to 2 MiB). Supply only one of notebook or code.' },
+    code: { type: 'string', description: 'Inline Python source up to 32 KiB. Supply exactly one of code, script or notebook.' },
+    script: { type: 'string', description: 'Workspace-relative .py file up to 32 KiB. Supply exactly one of code, script or notebook.' },
+    notebook: { type: 'string', description: 'Workspace-relative v4 .ipynb file up to 2 MiB. Supply exactly one of code, script or notebook.' },
   },
 } as const
 
@@ -47,13 +63,13 @@ const ARTIFACT_SCHEMA: JsonSchemaNode = {
 
 export function createTools(config: Config, services: ToolServices) {
   // Snapshot trusted Host settings. Neither native nor nested calls have a runtime setting.
-  const { executable, session } = config
+  const { executable, session, executionTimeoutSeconds = 120, idleTimeoutSeconds = 90 } = config
   const lifecycle = new AbortController()
   let active: Promise<unknown> | undefined
   let blocked = false
 
   function runExclusive<T>(exec: ToolRunContext, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    if (!isAbsolute(executable) || /[\x00-\x1f]|\.(?:cmd|bat|ps1)$/i.test(executable)) {
+    if (executable && (!isAbsolute(executable) || /[\x00-\x1f]|\.(?:cmd|bat|ps1)$/i.test(executable))) {
       return Promise.reject(new Error('Configure the absolute path to the installed Colab CLI executable, not a shell wrapper.'))
     }
     if (blocked) return Promise.reject(new Error('Colab local process exit was not confirmed. Check it before reloading the bundle.'))
@@ -108,12 +124,15 @@ export function createTools(config: Config, services: ToolServices) {
 
   const execute: ToolDefinition = {
     name: EXECUTE,
-    description: 'Run Python or a workspace Notebook on the user-configured existing Colab runtime after DSH approval. Colab CLI records executed code and outputs in local session history.',
+    description: 'Run inline Python, a workspace .py script or a Notebook on the configured existing Colab runtime after DSH approval. Colab CLI records code and outputs in local history.',
     parameters: EXECUTE_PARAMETERS,
     output: {
       schema: { type: 'object', properties: {
         status: { type: 'string', enum: ['completed', 'python-error', 'unverified'] }, stdout: { type: 'string' },
         truncated: { type: 'boolean' }, artifactIssue: { type: 'boolean' }, artifacts: { type: 'array', items: ARTIFACT_SCHEMA },
+        failedCell: { type: 'integer', description: 'One-based original Notebook cell position of the first observed Python error.' },
+        errorType: { type: 'string', description: 'Known built-in Python exception class, or PythonError for custom or unavailable classes.' },
+        cliExitCode: { type: 'integer', description: 'Non-zero CLI exit code when a validated output Notebook was recovered.' },
       }, required: ['status', 'stdout', 'truncated', 'artifactIssue', 'artifacts'], additionalProperties: false },
       render: (_, value) => {
         const { artifacts, ...summary } = value as unknown as { artifacts: FileAttachmentRef[]; status: string; stdout: string; truncated: boolean; artifactIssue: boolean }
@@ -121,27 +140,43 @@ export function createTools(config: Config, services: ToolServices) {
       },
     },
     async execute(args, exec) {
-      if (session !== session.trim() || !SESSION_NAME.test(session)) throw new Error('Configure one existing named Colab session before using colab_execute.')
+      if (!validSessionName(session)) throw new Error('Configure one existing named Colab session before using colab_execute.')
+      if (!Number.isInteger(executionTimeoutSeconds) || executionTimeoutSeconds < 15 || executionTimeoutSeconds > 43_200 ||
+        !Number.isInteger(idleTimeoutSeconds) || idleTimeoutSeconds < 1 || idleTimeoutSeconds > 43_200) throw new Error('Invalid Colab execution timeout settings.')
       const input = parseExecution(args)
       return runExclusive(exec, async (signal) => {
-        await approve(services, exec, session, 'notebook' in input ? 'workspace Notebook' : 'Python source', signal)
+        const source = 'notebook' in input ? `workspace Notebook ${displayPath(input.notebook)}`
+          : 'script' in input ? `workspace Python script ${displayPath(input.script)}` : 'inline Python source'
+        await approve(services, exec, EXECUTE, `Run ${source} on existing Google Colab session "${session}". This can consume compute units. The official CLI stores code and outputs in local history.`, signal)
         const attachments = services.attachments()
         if ('notebook' in input && !attachments) throw new Error('The DSH attachment service is required for Notebook execution.')
         return withCli(signal, async (dir) => {
           const prepared = await prepareExecution(input, dir, exec.agent?.session.header.cwd, signal)
-          const result = await services.runner({ executable, cwd: dir, stdin: prepared.stdin, budgetMs: 120_000,
-            signal, remoteExecution: true, args: ['--auth=adc', 'exec', `--session=${session}`, '--timeout=90',
+          const result = await services.runner({ executable, cwd: dir, stdin: prepared.stdin, budgetMs: executionTimeoutSeconds * 1000,
+            signal, remoteExecution: true, collectAfterFailedExit: 'notebook' in input,
+            args: ['--auth=adc', 'exec', `--session=${session}`, `--timeout=${Math.min(idleTimeoutSeconds, executionTimeoutSeconds)}`,
               `--output-image=${IMAGE_OUTPUT}`, ...('notebook' in input ? [`--file=${NOTEBOOK_INPUT}`] : [])] })
-          const files = await collectArtifacts(dir, 'notebook' in input, attachments, signal)
-          const outcome = prepared.marker ? pythonOutcome(result, prepared.marker) : { status: files.status, stdout: '' }
-          return { ...outcome, stdout: safeStdout(outcome.stdout), artifacts: files.artifacts, truncated: result.truncated,
-            artifactIssue: files.artifactIssue }
+          const { artifacts, artifactIssue, ...notebook } = await collectArtifacts(dir, 'notebook' in input, attachments, signal, prepared.probe)
+          if (result.exitCode) {
+            if (!artifacts.some(file => file.name === 'colab-output.ipynb')) {
+              throw new Error(`Colab CLI exited with code ${result.exitCode} without a recoverable Notebook. Check the configured runtime and ADC.`)
+            }
+            return { ...notebook, status: notebook.status === 'python-error' ? 'python-error' : 'unverified',
+              stdout: '', truncated: result.truncated, cliExitCode: result.exitCode, artifacts, artifactIssue }
+          }
+          const outcome = prepared.marker ? pythonOutcome(result, prepared.marker) : { ...notebook, stdout: '' }
+          return { ...outcome, stdout: safeStdout(outcome.stdout), artifacts, truncated: result.truncated, artifactIssue }
         })
       })
     },
   }
 
-  return { usage, execute, async dispose() {
+  const ctx: ColabToolContext = { executable, session, runner: services.runner, attachments: services.attachments, runExclusive, withCli,
+    requireSession() { if (!validSessionName(session)) throw new Error('Set a valid named session in the Google Colab component configuration first.') },
+    approve: (exec, toolName, reason, signal) => approve(services, exec, toolName, reason, signal),
+  }
+  const additional = [...createSessionTools(ctx), ...createFileTools(ctx)]
+  return { usage, execute, additional, async dispose() {
     lifecycle.abort(new Error('Colab component unloaded.'))
     await active?.catch(() => { /* The invoking tool reports the failure. */ })
   } }
@@ -154,12 +189,15 @@ function safeStdout(value: string): string {
     .join('\n').replace(/https?:\/\/\S+|\b(?:Bearer|Basic)\s+\S+|\b[\w-]*(?:token|secret|password|api[_-]?key|cookie|authorization)[\w-]*\s*[:=]\s*[^\n]+/gi, '[redacted]')
 }
 
-async function approve(services: ToolServices, exec: ToolRunContext, session: string, source: string, signal: AbortSignal) {
+function displayPath(value: string): string {
+  return JSON.stringify(value).replace(/[\p{Cf}\u2028\u2029]/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`)
+}
+
+async function approve(services: ToolServices, exec: ToolRunContext, toolName: string, reason: string, signal: AbortSignal) {
   const approval = services.approval()
   if (!exec.agent || !approval) throw new Error('Colab execution needs DSH user approval; no approval channel is available.')
-  const reason = `Run ${source} on existing Google Colab session "${session}". This can consume compute units. The official CLI stores code and outputs in local history.`
   const approvalSignal = AbortSignal.any([signal, AbortSignal.timeout(90_000)])
-  const result = await approval.request({ agent: exec.agent, toolName: EXECUTE, callId: exec.callId, reason, signal: approvalSignal })
+  const result = await approval.request({ agent: exec.agent, toolName, callId: exec.callId, reason, signal: approvalSignal })
   if (approvalSignal.aborted || result !== 'allowed-once' || !services.approval()) {
     throw new Error('Colab execution did not receive one-time DSH user approval.')
   }
@@ -173,6 +211,7 @@ export function apply(ctx: Context, config: Config) {
   ctx.effect(function* () {
     yield ctx.tools.register(tools.usage)
     yield ctx.tools.register(tools.execute)
+    for (const tool of tools.additional) yield ctx.tools.register(tool)
     yield () => tools.dispose()
   }, 'Colab tool lifecycle')
 }

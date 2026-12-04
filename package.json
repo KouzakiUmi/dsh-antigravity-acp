@@ -1,6 +1,6 @@
 {
   "name": "dsh-google-one",
-  "version": "0.1.5",
+  "version": "0.3.0-preview.1",
   "description": "AI Studio, Vertex AI, Google Colab tools, and Antigravity CLI subagent delegation for DeepSeek Harness.",
   "displayName": "Google One",
   "keywords": [
@@ -111,6 +111,7 @@
     "@types/react-test-renderer": "18.3.1",
     "@types/yauzl": "^2.10.3",
     "react": "18.3.1",
+    "react-dom": "18.3.1",
     "react-test-renderer": "18.3.1",
     "typescript": "^5.9.3",
     "vitest": "^5.0.4"
