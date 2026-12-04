@@ -36,6 +36,7 @@ let lastMountCalls: Array<{ package?: string; descriptors?: Array<{ id?: string;
 /** 注入的 remote 替身选项：目前只有设置页的目录读取需要。 */
 interface LoaderOptions {
   models?: (request?: { force?: boolean }) => Promise<unknown>
+  acp?: Record<string, (...args: any[]) => Promise<unknown>>
 }
 
 function loadRegistrations(options: LoaderOptions = {}): Map<string, SlotRegistration> {
@@ -71,7 +72,7 @@ function loadRegistrations(options: LoaderOptions = {}): Map<string, SlotRegistr
     // 记录 setState 的入参，供需要观察状态迁移的用例断言。
     useState: (initial: unknown) => {
       const index = stateIndex++
-      const value = initial
+      const value = typeof initial === 'function' ? initial() : initial
       latestStateValues[index] = value
       return [value, (next: unknown) => {
         const resolved = typeof next === 'function' ? (next as (previous: unknown) => unknown)(latestStateValues[index]) : next
@@ -122,7 +123,8 @@ function loadRegistrations(options: LoaderOptions = {}): Map<string, SlotRegistr
       fn(scope)
       return () => {}
     },
-    get: (name: string) => (name === 'remote.agyAistudio' && options.models ? { models: options.models } : undefined),
+    get: (name: string) => name === 'remote.agyAntigravity' ? options.acp
+      : name === 'remote.agyAistudio' && options.models ? { models: options.models } : undefined,
     // 忠实模拟 cordis 的 ReflectService：读取**未 inject** 的 `remote.<ns>` 属性会抛
     // 「cannot get property "remote.<ns>" without inject」。贡献型 remote 不进 inject，
     // 因此组件只能走 `ctx.get('remote.<ns>')`；这条替身行为让写错的一行在测试里就暴露。
@@ -192,14 +194,14 @@ describe('browser client module', () => {
     expect(texts(tree).join(' ')).not.toContain('AI Credits 余额')
   })
 
-  it('设置页按任务分区，只保留 AI Studio / Vertex AI 与通用出网设置', () => {
+  it('shows both model providers and an independent ACP delegation tab', () => {
     const tree = loadCard()({ remote: {} })
     const text = texts(tree).join(' ')
     for (const label of ['AI Studio', 'Vertex AI', '共享网络设置']) expect(text).toContain(label)
     expect(text).toContain('出网代理')
-    // 额度页、全局模型页签与 ACP / 代理专属分区随两条生成链路一并移除。
+    // Legacy model routing, account login and subscription panels stay retired.
     for (const label of ['额度页签', '会话偏好', '运行模式', '代理账户', 'ACP 账户与连接', '套餐额度', '编排（Orchestrator）', '附属功能']) expect(text).not.toContain(label)
-    expect(elements(tree).filter((item) => item.props.role === 'tab').map((item) => texts(item).join(''))).toEqual(['AI Studio', 'Vertex AI'])
+    expect(elements(tree).filter((item) => item.props.role === 'tab').map((item) => texts(item).join(''))).toEqual(['AI Studio', 'Vertex AI', 'Antigravity ACP'])
     // 默认模型由 DSH 自己的模型选择器负责，设置页不再重复维护。
     expect(text).not.toContain('默认模型')
     expect(elements(tree).filter((item) => item.props['aria-label'] === 'AI Credits 余额')).toHaveLength(0)
@@ -404,7 +406,7 @@ describe('browser client module', () => {
  * 只做 Host 侧注册而漏挂载 → 客户端永远等不到服务。这里把挂载声明钉住。
  */
 describe('贡献型 remote 的客户端挂载', () => {
-  it('apply 时以本包名义 $mount，descriptor 覆盖 AI Studio 与 Vertex AI', () => {
+  it('mounts both Google API providers and the Antigravity component manager once', () => {
     loadRegistrations()
     expect(lastMountCalls).toHaveLength(1)
     const call = lastMountCalls[0]!
@@ -414,13 +416,48 @@ describe('贡献型 remote 的客户端挂载', () => {
       'dsh-google-one#agyAistudio/keyStatus',
       'dsh-google-one#agyAistudio/usage',
       'dsh-google-one#agyVertex/models',
-        'dsh-google-one#agyVertex/authStatus',
+      'dsh-google-one#agyVertex/authStatus',
       'dsh-google-one#agyVertex/usage',
       'dsh-google-one#agyVertex/quotas',
       'dsh-google-one#agyVertex/pricing',
+      'dsh-google-one#agyAntigravity/read',
+      'dsh-google-one#agyAntigravity/save',
+      'dsh-google-one#agyAntigravity/setEnabled',
     ])
     expect(call.package).toBe('dsh-google-one')
     expect(call.descriptors?.[0]?.method).toBe('models')
+  })
+
+  it('saves confirmed config before enabling and stops when the host reports a conflict or pending restart', async () => {
+    const config = { executable: '', singleUser: false, standaloneTool: true }
+    const base = { status: 'ok', writable: true, config, revision: '1'.repeat(64), enabled: false }
+    const afterConfig = { ...base, revision: '2'.repeat(64), config: { ...config, singleUser: true } }
+    const acp = {
+      read: vi.fn(async () => base), save: vi.fn().mockResolvedValue(afterConfig),
+      setEnabled: vi.fn().mockResolvedValue({ ...afterConfig, revision: '3'.repeat(64), enabled: true }),
+    }
+    const registered = loadRegistrations({ acp }).get('google-one')!
+    const manager = registered.row.inject!('').acpSettings as {
+      read(): Promise<Record<string, unknown>>
+      save(base: Record<string, unknown>, draft: Record<string, unknown>, active?: () => boolean): Promise<Record<string, unknown>>
+    }
+    expect(acp.read).not.toHaveBeenCalled()
+    const snapshot = await manager.read()
+    const draft = { ...afterConfig.config, enabled: true }
+    expect(await manager.save(snapshot, draft)).toMatchObject({ revision: '3'.repeat(64), enabled: true, singleUser: true })
+    expect(acp.save).toHaveBeenCalledWith({ revision: base.revision, config: afterConfig.config })
+    expect(acp.setEnabled).toHaveBeenCalledWith({ revision: afterConfig.revision, enabled: true })
+    for (const code of ['conflict', 'restart-required']) {
+      acp.save.mockResolvedValueOnce({ ...afterConfig, status: code })
+      await expect(manager.save(snapshot, draft)).rejects.toMatchObject({ code })
+      expect(acp.setEnabled).toHaveBeenCalledTimes(1)
+    }
+    await expect(manager.save(snapshot, draft, () => false)).rejects.toThrow()
+    expect(acp.save).toHaveBeenCalledTimes(3)
+    const legacy = { ...snapshot, enabled: true, executable: 'legacy-path' }
+    acp.setEnabled.mockResolvedValueOnce({ ...base, revision: '4'.repeat(64), config: { ...config, executable: 'legacy-path' } })
+    expect(await manager.save(legacy, { ...legacy, enabled: false })).toMatchObject({ enabled: false, executable: 'legacy-path' })
+    expect(acp.save).toHaveBeenCalledTimes(3)
   })
 })
 

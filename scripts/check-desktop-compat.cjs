@@ -123,6 +123,7 @@ async function main() {
     // Use the installed host tools and profile-independent stub services. The
     // registration check must never open the network, read an account, or spawn agy.
     await checkAntigravityDelegation(Context, antigravity, await import(host('@deepseek-ai/dsh-experimental-tool-subagent-oar')))
+    await checkAntigravitySettings(Context, host, bundle, scratch.path, metadataParent)
     hostFiber = ctx.plugin({ inject: ['llm', 'subprocess'], apply(scope) { bundle.apply(scope, config) } })
     await hostFiber.inertia
     studioFiber = ctx.plugin(studio)
@@ -185,7 +186,7 @@ async function main() {
     await hostFiber.dispose()
     hostFiber = undefined
     assert.equal(ctx.typert.getPackage(manifest.name, 'host'), undefined)
-    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, AI Studio credential status and catalog, Vertex auth selection, Colab, Antigravity registration and OAR mapping, Typert, cleanup, custom failures`)
+    console.log(`PASS: ${readManifest(installDir).version} / DSH ${readManifest(path.join(modules, '@deepseek-ai/dsh')).version}, peers, LLM routes, AI Studio credential status and catalog, Vertex auth selection, Colab, Antigravity component settings, registration and OAR mapping, Typert, cleanup, custom failures`)
   } finally {
     try {
       await vertexFiber?.dispose()
@@ -199,6 +200,58 @@ async function main() {
       scratch.remove()
     }
   }
+}
+
+async function checkAntigravitySettings(Context, host, bundle, scratch, packageUrl) {
+  const [boot, { default: Loader }, { default: Editor }, { default: Manager }, { default: Settings }] = await Promise.all([
+    'dsh-app-boot', 'cordis-plugin-loader', 'dsh-config-editor', 'dsh-plugin-manager', 'dsh-settings',
+  ].map(name => import(host('@deepseek-ai/' + name))))
+  const dir = path.join(scratch, 'acp-settings')
+  fs.mkdirSync(dir)
+  const patchPath = path.join(dir, 'cordis.patch.yml')
+  const baseConfig = path.join(dir, 'cordis.yml')
+  fs.writeFileSync(baseConfig, '[]\n')
+  fs.writeFileSync(patchPath, JSON.stringify([{ insert: [{ id: 'google-one-antigravity', name: 'dsh-google-one/antigravity', disabled: true }] }]))
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture', private: true, dsh: { profile: { bundles: [] } } }))
+  const profile = { name: 'fixture', dir, patchPath, installAnchor: path.join(dir, 'package.json'), cwd: dir,
+    home: path.join(dir, 'empty-home'), startedBundles: [], overlayPaths: [] }
+  const ctx = new Context()
+  try {
+    ctx.provide('profileContext', profile)
+    ctx.provide('llm', {})
+    ctx.provide('subprocess', { spawn() { assert.fail('ACP settings spawned a process') } })
+    ctx.provide('subagents', { registerProvider() { return () => {} } })
+    await ctx.plugin(Loader).inertia
+    const root = await boot.mountRootInclude(ctx, baseConfig, boot.readProfilePatches('dsh', profile), packageUrl)
+    await root.fiber.await()
+    for (const component of [Editor, Manager, Settings, bundle]) await ctx.plugin(component, {}).inertia
+    const as = kind => ctx.extend({ invocation: { peer: { principal: { kind } } } }).get('agyAntigravity')
+    const owner = as('owner')
+    const before = await owner.read()
+    assert.equal(before.status, 'ok')
+    assert.deepEqual(before.config, { executable: '', singleUser: false, standaloneTool: true })
+    assert.equal(before.enabled, false)
+    assert.equal(before.writable, true)
+    const request = { revision: before.revision, config: { ...before.config, singleUser: true } }
+    assert.deepEqual(await ctx.get('agyAntigravity').save(request), { status: 'readonly', writable: false })
+    assert.deepEqual(await as('guest').save(request), { status: 'readonly', writable: false })
+    assert.equal((await owner.setEnabled({ revision: before.revision, enabled: true })).status, 'invalid')
+    const saved = await owner.save(request)
+    assert.equal(saved.status, 'ok')
+    assert.equal(saved.config.singleUser, true)
+    assert.equal(saved.enabled, false)
+    assert.match(fs.readFileSync(patchPath, 'utf8'), /singleUser: true/)
+    assert.equal((await owner.setEnabled({ revision: before.revision, enabled: true })).status, 'conflict')
+    const deferred = await owner.setEnabled({ revision: saved.revision, enabled: true })
+    assert.equal(deferred.status, 'restart-required')
+    assert.equal(deferred.enabled, false)
+    await boot.reconcileProfilePatches(ctx, boot.readProfilePatches('dsh', profile), 'dsh', ['google-one-antigravity'])
+    const running = await owner.read()
+    assert.equal(running.enabled, true)
+    assert.equal((await owner.setEnabled({ revision: running.revision, enabled: false })).status, 'restart-required')
+    await boot.reconcileProfilePatches(ctx, boot.readProfilePatches('dsh', profile), 'dsh')
+    assert.equal((await owner.read()).enabled, false)
+  } finally { await ctx.fiber.dispose() }
 }
 
 async function checkVertexAuthSelection(vertex, scope, scratch) {

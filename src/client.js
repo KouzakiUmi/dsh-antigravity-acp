@@ -866,6 +866,135 @@ window.__ModuleLoader__.load({
             quotaOk && quota.monitoringMessage ? h('p', { role: 'status', style: { margin: 0, opacity: .7 } }, quota.monitoringMessage) : null)))
     }
 
+    const ACP_FIELDS = [
+      { key: 'enabled', checkbox: true, label: msg('启用 Antigravity 子代理') },
+      { key: 'singleUser', checkbox: true, label: msg('我确认只有我能使用此 DSH、系统账户和 CLI 登录环境。') },
+      { key: 'standaloneTool', checkbox: true, label: msg('提供独立委派工具 subagent_antigravity'), hint: msg('关闭后仍可使用已配置的 OAR。') },
+      { key: 'executable', label: msg('官方 agy 可执行文件'), placeholder: msg('自动查找'), hint: msg('留空将在首次需要时查找或安装官方 CLI，也可填写宿主上的绝对路径。') },
+    ]
+    function mergeAcpSnapshot(form, snapshot, conflict = false) {
+      if (snapshot?.state === 'readonly') return { snapshot, edits: {}, conflict: false }
+      if (snapshot?.state !== 'available' && form.snapshot?.state === 'available') {
+        return { ...form, issue: snapshot ?? { state: 'unavailable' } }
+      }
+      if (form.snapshot?.state !== 'available') {
+        return { snapshot, edits: {}, conflict: false }
+      }
+      if (form.issue?.state === 'missing') conflict = true
+      const edits = { ...form.edits }
+      for (const [key, value] of Object.entries(edits)) {
+        if (value === snapshot[key]) delete edits[key]
+        else if (snapshot[key] !== form.snapshot[key]) conflict = true
+      }
+      return { snapshot, edits, conflict: (form.conflict || conflict) && Object.keys(edits).length > 0 }
+    }
+    function AntigravitySettingsPanel({ active, manager }) {
+      const initial = () => ({ snapshot: undefined, edits: {}, conflict: false })
+      const [form, setForm] = React.useState(initial)
+      const [busy, setBusy] = React.useState('')
+      const [notice, setNotice] = React.useState('')
+      const life = React.useMemo(() => ({ mounted: false, read: 0, saving: false }), [manager])
+      React.useEffect(() => {
+        life.mounted = true
+        setForm(initial()); setNotice(''); setBusy('')
+        return () => { life.mounted = false; ++life.read }
+      }, [life])
+      const read = React.useCallback(async () => {
+        if (life.saving) return
+        const request = ++life.read
+        setBusy('read'); setNotice('')
+        let snapshot
+        try { snapshot = manager ? await manager.read() : { state: 'unavailable' } }
+        catch { snapshot = { state: 'unavailable' } }
+        if (life.mounted && life.read === request) {
+          setForm(previous => mergeAcpSnapshot(previous, snapshot))
+          setBusy('')
+        }
+      }, [manager, life])
+      React.useEffect(() => {
+        if (active) void read()
+        return () => { ++life.read }
+      }, [active, read, life])
+      const snapshot = form.snapshot
+      const available = snapshot?.state === 'available'
+      const draft = { ...snapshot, ...form.edits }
+      const dirty = Object.keys(form.edits)
+      const locked = !available || Boolean(form.issue) || !snapshot.writable || Boolean(busy)
+      const needsConsent = draft.enabled && !draft.singleUser
+      const path = (draft.executable ?? '').trim()
+      const invalidPath = dirty.includes('executable') && path && (path.length > 4096
+        || !/^(?:\/|[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i.test(path) || /[\u0000-\u001f\u007f]/u.test(path))
+      const edit = (key, value) => {
+        if (locked || life.saving) return
+        setNotice('')
+        setForm(previous => {
+          const edits = { ...previous.edits, [key]: value }
+          if (previous.snapshot[key] === value) delete edits[key]
+          return { ...previous, edits, conflict: previous.conflict && Object.keys(edits).length > 0 }
+        })
+      }
+      const save = async () => {
+        if (locked || life.saving || !dirty.length || needsConsent || invalidPath || form.conflict) return
+        life.saving = true; ++life.read
+        setBusy('save'); setNotice('')
+        const values = Object.fromEntries(ACP_FIELDS.map(({ key }) => [key, key === 'executable' ? path : draft[key]]))
+        try {
+          const next = await manager.save(snapshot, values, () => life.mounted)
+          if (life.mounted) {
+            setForm({ snapshot: next, edits: {}, conflict: false })
+            setNotice(msg('ACP 组件设置已保存。'))
+          }
+        } catch (error) {
+          if (!life.mounted) return
+          let current
+          try { current = error?.snapshot ?? await manager.read() } catch { current = { state: 'unavailable' } }
+          if (life.mounted) setForm(previous => mergeAcpSnapshot(previous, current, error?.code === 'conflict'))
+          const outcomeShown = ACP_OUTCOMES[error?.code] && (current?.outcome === error.code || current?.state === error.code)
+          if (life.mounted && error?.code !== 'conflict' && !outcomeShown) {
+            setNotice(ACP_OUTCOMES[error?.code] ?? msg('保存失败。请核对宿主中的组件配置，再刷新重试。'))
+          }
+        } finally {
+          life.saving = false
+          if (life.mounted) setBusy('')
+        }
+      }
+      const visible = form.issue ?? snapshot
+      const state = busy === 'read' ? msg('正在读取 ACP 组件配置…')
+        : !visible ? '' : visible.state !== 'available' ? (visible.state === 'readonly' ? msg('此 Profile 的组件配置为只读。') : visible.state === 'missing'
+          ? msg('当前 Profile 中没有 Antigravity ACP 组件。请在插件页检查已安装的 Google One 包。')
+          : msg('宿主未提供可用的组件管理接口。请在插件页打开 Antigravity ACP。'))
+          : !snapshot.enabled ? msg('组件已关闭') : !snapshot.singleUser ? msg('组件已启用，尚未确认个人独占。') : msg('组件已启用，已确认个人独占。')
+      return h(React.Fragment, null,
+        h('section', { 'aria-label': 'Antigravity ACP' },
+          h(SectionHeading, { title: t('子代理委派'), description: t('父 Agent 将完整任务交给本机官方 agy acp，结果返回发起委派的对话。') }),
+          h('div', { style: { ...PANEL, display: 'grid', gap: '12px' }, 'aria-busy': Boolean(busy) },
+            h('p', { role: 'status', style: { margin: 0 } }, t(state)),
+            available && form.issue?.state !== 'readonly' ? h(React.Fragment, null,
+              snapshot.outcome !== 'readonly' && ACP_OUTCOMES[snapshot.outcome] ? h('small', { className: 'agy-field-hint' }, t(ACP_OUTCOMES[snapshot.outcome])) : null,
+              snapshot.writable ? null : h('small', { className: 'agy-field-hint' }, t('此 Profile 的组件配置为只读。')),
+              h(SettingsFields, { fields: ACP_FIELDS, draft, dirtyKeys: dirty, conflicts: [], disabled: locked, editField: edit }),
+              snapshot.enabled && dirty.length ? h('small', { className: 'agy-field-hint' }, t('保存更改或停用组件会中断正在执行的 Antigravity 子任务。')) : null,
+              needsConsent ? h('small', { className: 'agy-field-hint' }, t('启用委派前需确认由一人独占。多人或公共部署请关闭组件。')) : null,
+              invalidPath ? h('p', { role: 'alert' }, t('请填写官方 agy 的绝对路径，或留空使用自动查找。')) : null) : null,
+            form.conflict && !form.issue ? h('div', { role: 'alert' }, h('p', null, t('组件配置已在其他位置更改。请核对后选择保留草稿或采用宿主配置。')),
+              h('ul', null, ...ACP_FIELDS.filter(field => dirty.includes(field.key)).map(field =>
+                h('li', { key: field.key, style: { overflowWrap: 'anywhere' } }, t('宿主当前值：{field} · {value}', {
+                  field: t(field.label), value: field.checkbox ? t(snapshot[field.key] ? '已开启' : '已关闭') : snapshot[field.key] || t('自动查找'),
+                })))),
+              h('button', { type: 'button', style: ACTION, disabled: locked, onClick: () => setForm(previous => ({ ...previous, conflict: false })) }, t('保留 ACP 草稿'))) : null,
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
+              available && snapshot.writable ? h('button', { type: 'button', style: PRIMARY, disabled: Boolean(locked || !dirty.length || needsConsent || invalidPath || form.conflict), onClick: save }, t(busy === 'save' ? '保存中…' : '保存 ACP 设置')) : null,
+              dirty.length ? h('button', { type: 'button', style: ACTION, disabled: locked, onClick: () => { setForm(previous => ({ ...previous, edits: {}, conflict: false })); setNotice('') } }, t('采用宿主配置')) : null,
+              h('button', { type: 'button', style: ACTION, disabled: Boolean(busy), onClick: read }, t('刷新组件状态')),
+              dirty.length ? h('small', { role: 'status' }, t('{count} 项未保存', { count: dirty.length })) : null),
+            notice ? h('p', { role: 'status', style: { margin: 0 } }, t(notice)) : null)),
+        h('section', { 'aria-label': t('使用子代理') }, h(SectionHeading, { title: t('使用子代理') }),
+          h('ul', { className: 'agy-field-hint', style: { margin: 0, paddingInlineStart: '20px' } },
+            h('li', null, t('启用独立工具后，可在父对话调用 subagent_antigravity。使用 OAR 时，先将工具运行时别名 antigravity 映射到 google-one-antigravity。')),
+            h('li', null, t('若 CLI 提示未认证，请用运行 DSH 的系统用户在终端打开 agy 登录，再重新委派。')),
+            h('li', null, t('需要订阅额度时，在对话中请求 antigravity_usage。每次查询均需你批准。')))))
+    }
+
     function GoogleOneSettingsCard(props) {
       React.useSyncExternalStore(subscribeLocale, resolveLocale, resolveLocale)
       const remote = props.remote
@@ -1234,7 +1363,7 @@ window.__ModuleLoader__.load({
       const fieldsFor = (group) => FIELDS.filter((field) => field.group === group && !field.hidden)
       const fieldProps = { draft, dirtyKeys, conflicts, disabled: editingDisabled, editField }
        const tabsId = React.useId()
-       const pages = [['aistudio', t('AI Studio')], ['vertex', 'Vertex AI']]
+       const pages = [['aistudio', t('AI Studio')], ['vertex', 'Vertex AI'], ['antigravity', 'Antigravity ACP']]
        const tabId = (id) => `agy-settings-tab-${tabsId}-${id}`
        const panelId = (id) => `agy-settings-page-${tabsId}-${id}`
        const pageProps = (id) => ({ id: panelId(id), role: 'tabpanel', 'aria-labelledby': tabId(id),
@@ -1267,10 +1396,10 @@ window.__ModuleLoader__.load({
         h('header', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 } },
             h('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-.02em' } }, 'Google One'),
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', opacity: .68 } },
+            settingsPage === 'antigravity' ? null : h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', opacity: .68 } },
               h(StatusDot, { color: modeColor }),
               h('span', { role: 'status' }, pages.find(([id]) => id === settingsPage)[1] + ' · ' + t(routeStatus))))),
-        h('div', { role: 'region', 'aria-label': t('设置保存操作'), style: { position: 'sticky', top: 0, zIndex: 20, flexShrink: 0, margin: '-6px -6px 0', padding: '6px 0', display: saveVisible ? 'grid' : 'none', gap: '6px', background: 'var(--dsh-surface, Canvas)' } },
+        h('div', { role: 'region', 'aria-label': t('设置保存操作'), style: { position: 'sticky', top: 0, zIndex: 20, flexShrink: 0, margin: '-6px -6px 0', padding: '6px 0', display: saveVisible && settingsPage !== 'antigravity' ? 'grid' : 'none', gap: '6px', background: 'var(--dsh-surface, Canvas)' } },
           h('div', { style: { display: 'grid', gap: '6px', padding: '10px 14px', borderRadius: '12px', backdropFilter: 'blur(12px)', border: dirtyKeys.length ? '1px solid rgba(59,130,246,.35)' : '1px solid var(--agy-line)', background: dirtyKeys.length ? 'rgba(59,130,246,.12)' : 'color-mix(in srgb, currentColor 6%, transparent)' } },
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
             h('button', { type: 'button', onClick: save, disabled: editingDisabled || dirtyKeys.length === 0, style: { ...PRIMARY, minHeight: '30px', padding: '4px 12px' } }, t(saving ? '保存中…' : '保存')),
@@ -1327,7 +1456,8 @@ window.__ModuleLoader__.load({
             scopeJson: savedVertexScope,
             models: savedVertexModels,
           }))),
-        h('details', { style: PANEL },
+        h('div', pageProps('antigravity'), h(AntigravitySettingsPanel, { active: settingsPage === 'antigravity', manager: props.acpSettings })),
+        settingsPage === 'antigravity' ? null : h('details', { style: PANEL },
           h('summary', { style: SUMMARY }, t('共享网络设置')),
           h('p', { className: 'agy-field-hint' }, t('AI Studio 与 Vertex AI 共用此代理。保存后，目录与请求使用新设置。')),
           h(SettingsFields, { ...fieldProps, fields: fieldsFor('network') })),
@@ -1517,6 +1647,83 @@ window.__ModuleLoader__.load({
       result: strictCodec(`${CLIENT_PACKAGE}#AgYVertexAuthResult`, parseVertexAuthResult),
     }
 
+    const ACP_OUTCOMES = {
+      readonly: msg('此 Profile 的组件配置为只读。'),
+      'restart-required': msg('宿主要求重启。请重启 DSH，再刷新组件状态以确认生效。'),
+      overridden: msg('此组件受宿主配置覆盖。请在插件页检查当前生效的配置。'),
+      invalid: msg('宿主拒绝了组件设置。请核对单用户确认与官方 CLI 路径。'),
+    }
+    function parseAcpConfig(value) {
+      if (!value || typeof value.executable !== 'string' || typeof value.singleUser !== 'boolean'
+        || typeof value.standaloneTool !== 'boolean' || Object.keys(value).length !== 3) throw new TypeError('Invalid Antigravity component config')
+      return { executable: value.executable, singleUser: value.singleUser, standaloneTool: value.standaloneTool }
+    }
+    function parseAcpRequest(value, key) {
+      if (!value || typeof value.revision !== 'string' || !/^[0-9a-f]{64}$/.test(value.revision) || Object.keys(value).length !== 2) throw new TypeError('Invalid Antigravity component revision')
+      if (key === 'config') return { revision: value.revision, config: parseAcpConfig(value.config) }
+      if (typeof value.enabled !== 'boolean') throw new TypeError('Invalid Antigravity component switch')
+      return { revision: value.revision, enabled: value.enabled }
+    }
+    function parseAcpResult(value) {
+      if (!value || !['ok','missing','unavailable','readonly','conflict','invalid','error','restart-required','overridden'].includes(value.status)
+        || typeof value.writable !== 'boolean' || (value.enabled !== undefined && typeof value.enabled !== 'boolean')
+        || (value.revision !== undefined && (typeof value.revision !== 'string' || !/^[0-9a-f]{64}$/.test(value.revision)))) throw new TypeError('Invalid Antigravity component result')
+      return { status: value.status, writable: value.writable, ...(value.revision === undefined ? {} : { revision: value.revision }),
+        ...(value.enabled === undefined ? {} : { enabled: value.enabled }), ...(value.config === undefined ? {} : { config: parseAcpConfig(value.config) }) }
+    }
+    const ACP_DESCRIPTORS = [
+      ['read'], ['save', 'AntigravitySaveRequest', 'config'], ['setEnabled', 'AntigravityEnableRequest', 'enabled'],
+    ].map(([method, symbol, key]) => ({
+      id: `${CLIENT_PACKAGE}#agyAntigravity/${method}`, service: 'agyAntigravity', namespace: 'agyAntigravity', method,
+      invocation: { kind: 'direct' },
+      parameters: symbol ? [{ name: 'request', wire: 'request', source: 'json', codec: strictCodec(`${CLIENT_PACKAGE}#${symbol}`, value => parseAcpRequest(value, key)) }] : [],
+      result: strictCodec(`${CLIENT_PACKAGE}#AntigravityComponentResult`, parseAcpResult),
+    }))
+    function acpSnapshot(result) {
+      if (!result.config || typeof result.enabled !== 'boolean' || !result.revision) {
+        return { state: ['missing','readonly'].includes(result.status) ? result.status : 'unavailable' }
+      }
+      return { state: 'available', revision: result.revision, writable: result.writable, enabled: result.enabled, ...result.config, outcome: result.status }
+    }
+    function makeAcpSettings(ctx) {
+      const call = async (method, request) => {
+        const service = ctx.get('remote.agyAntigravity')
+        if (typeof service?.[method] !== 'function') return { status: 'unavailable', writable: false }
+        const reply = method === 'read' ? await withReadDeadline(() => service.read(), 15_000) : await service[method](request)
+        return parseAcpResult(unwrap(reply))
+      }
+      return {
+        read: async () => acpSnapshot(await call('read')),
+        async save(baseline, draft, active = () => true) {
+          let current = baseline
+          const write = async (method, values) => {
+            if (!active()) throw new Error('Antigravity settings view was disposed')
+            const result = await call(method, { revision: current.revision, ...values })
+            const next = acpSnapshot(result)
+            if (result.status !== 'ok' || next.state !== 'available') {
+              const error = new Error('Antigravity component write did not complete')
+              error.code = result.status
+              if (next.state === 'available' || ['readonly','missing'].includes(next.state)) error.snapshot = next
+              throw error
+            }
+            current = next
+          }
+          // Disable before editing a live component. Enable only after consent and settings were saved.
+          if (current.enabled && !draft.enabled) await write('setEnabled', { enabled: false })
+          const config = {}
+          for (const key of ['executable', 'singleUser', 'standaloneTool']) {
+            if (draft[key] !== baseline[key] && current[key] !== baseline[key] && current[key] !== draft[key]) {
+              throw Object.assign(new Error('Antigravity component settings changed'), { code: 'conflict', snapshot: current })
+            }
+            config[key] = draft[key] === baseline[key] ? current[key] : draft[key]
+          }
+          if (Object.keys(config).some(key => config[key] !== current[key])) await write('save', { config })
+          if (!current.enabled && draft.enabled) await write('setEnabled', { enabled: true })
+          return current
+        },
+      }
+    }
+
     function parseVertexEmptyRequest(value) {
       if (value === undefined || value === null) return {}
       if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid request')
@@ -1674,6 +1881,7 @@ window.__ModuleLoader__.load({
           return () => style.remove()
         }, 'antigravity: scoped control styles')
         const aistudioControl = makeAistudioControlReader(ctx)
+        const acpSettings = makeAcpSettings(ctx)
         const readVertexModels = makeVertexModelsReader(ctx)
         const readVertexAuth = request => {
           const service = ctx.get('remote.agyVertex')
@@ -1688,7 +1896,7 @@ window.__ModuleLoader__.load({
         try {
           const mounted = ctx.remote.$mount({
             package: CLIENT_PACKAGE,
-            descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS, AGY_VERTEX_AUTH, AGY_VERTEX_USAGE, AGY_VERTEX_QUOTAS, AGY_VERTEX_PRICING],
+            descriptors: [...AGY_AISTUDIO_REMOTE.descriptors, AGY_VERTEX_MODELS, AGY_VERTEX_AUTH, AGY_VERTEX_USAGE, AGY_VERTEX_QUOTAS, AGY_VERTEX_PRICING, ...ACP_DESCRIPTORS],
           })
           ctx.effect(() => mounted, 'google-one: mount remote')
         } catch (error) {
@@ -1703,7 +1911,7 @@ window.__ModuleLoader__.load({
                   id: 'google-one',
                   order: 42,
                   label: () => 'Google One',
-                  inject: () => ({ remote: ctx.remote, aistudioControl, readVertexModels, readVertexAuth, readVertexUsage, readVertexQuotas, readVertexPricing }),
+                  inject: () => ({ remote: ctx.remote, acpSettings, aistudioControl, readVertexModels, readVertexAuth, readVertexUsage, readVertexQuotas, readVertexPricing }),
                 },
                 GoogleOneSettingsCard,
               ),

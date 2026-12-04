@@ -17,6 +17,8 @@ function shot(name, options, width, height, output) {
 for (const theme of ['light', 'dark']) {
   const cards = ['aistudio', 'vertex'].map(tab => ({ tab, scenario: 'ready' }))
   shot('settings-' + theme, { theme }, 680, 1560, join(work, 'screenshots', 'settings-' + theme + '.png'))
+  shot('antigravity-' + theme, { theme, cards: [{ tab: 'antigravity', scenario: 'fresh' }] }, 680, 880,
+    join(work, 'screenshots', 'antigravity-' + theme + '.png'))
   shot('features-' + theme, { theme, comparison: true, cards }, 1200, 1000, join(work, 'readme', 'features-' + theme + '.png'))
 }
 for (const folder of ['screenshots', 'readme']) mkdirSync(join(work, folder), { recursive: true })

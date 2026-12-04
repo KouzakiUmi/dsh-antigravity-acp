@@ -6,14 +6,14 @@
 
 | 需要确认 | 如何判断 |
 |---|---|
-| 安装包包含此组件 | 在 DSH 插件页能找到 **Antigravity ACP**（`google-one-antigravity`）。本地预览包 `dsh-google-one-0.3.0-preview.2.tgz` 包含此组件。2026-12-05 核对时 npm `latest` 仍为较早代码的 `0.2.0`，试用本版请按实际 tarball 安装。[本地产物安装](reference.md#本地产物) |
+| 安装包包含此组件 | 在目标 Profile 安装 `dsh-google-one@0.3.0`。重载后，Google One 设置中应出现 **Antigravity ACP** 页签，插件管理器中也可找到组件 `google-one-antigravity`。[安装说明](reference.md#安装与更新) |
 | 宿主可在本机执行 | DSH 的 `subagents` 和 `subprocess` 服务已加载，子进程与工作区位于同一台机器，运行 DSH 的系统用户可访问该目录。父 Agent 还需要使用所选委派工具的权限。独立工具用宿主的 `@deepseek-ai/dsh-tool-subagent`，已有 OAR 的部署也可以走 OAR 工具入口。[已验证的宿主版本](development.md#antigravity-委派验证) |
 | 个人权益由一人使用 | 仅在你独占的 DSH 部署、系统用户和 CLI 登录环境中启用。插件检查可见的调用者与父会话链，拒绝已知的访客输入及无法核实的会话来源。多人共用同一 DSH 所有者账号时，软件无法分辨实际使用者。`singleUser` 由部署者据实设置。多人共用、面向公共请求或使用 SSH 远程子进程的部署应保持组件关闭。 |
 | 官方 CLI 和账号可用 | 用户使用有权访问 Antigravity 的账号，在运行 DSH 的同一系统用户下完成官方 CLI 登录。可用模型和权益取决于官方 CLI 的设置及当前账号。AI Studio 的 API key 和 Vertex AI 的 ADC 分别属于其他组件。 |
 
 ## 首次使用
 
-1. 在 DSH 插件页启用 **Antigravity ACP**。在这条组件的普通配置中设置 `singleUser: true`，保留默认的 `standaloneTool: true` 和空的 `executable`。仅启用组件不会下载程序或启动会话。如果已自行安装原版 CLI，也可以将 `executable` 设为它的绝对路径。
+1. 打开 **设置 → Google One → Antigravity ACP**。确认 DSH、操作系统用户和官方 CLI 账号由你一人独占，勾选对应声明，启用组件并保存。首次使用可以保留独立工具和空的 CLI 路径。已有原版 CLI 的用户可填写它的绝对路径。设置页和插件页编辑的是同一条 `google-one-antigravity` 组件配置。此时只完成本机配置，首次委派才需要 CLI。
 2. 如果已经安装 `agy`，可直接在终端运行 `agy` 登录，再用 `agy acp --help` 确认版本支持 ACP。如果尚未安装，可先发起一次委派，插件会按需安装。收到登录提示后在终端完成登录，再重新提交任务。官方也提供供用户手动运行的 `agy acp --login`。[Google 官方安装指南](https://antigravity.google/docs/install?tab=cli) · [官方 ACP 认证说明](https://antigravity.google/docs/ide/extensions/acp#authentication)
 3. 从有工具权限的父对话发起委派。下例为父 Agent 调用 `subagent_antigravity` 时的参数。`description` 用于 DSH 展示，`prompt` 是交给官方 CLI 的完整任务。把需要的文件路径、预期交付和工作范围写进 `prompt`。工具返回子任务名，任务完成后 DSH 投递结果。
 
@@ -88,6 +88,9 @@ providers:
 
 | 现象 | 处理 |
 |---|---|
+| 设置中只有 AI Studio 和 Vertex AI 两个页签 | 在目标 DSH Profile 安装含 **Antigravity ACP** 页签的 `0.3.0` 或更新版，再重载 Desktop。 |
+| 页签可见，但不能保存 | 查看页内状态。只读会话需要由有组件管理权限的所有者修改。宿主缺少管理服务时，使用 DSH 原生插件页查看组件。 |
+| 在另一窗口改过 ACP 设置 | 刷新组件状态，对照宿主当前值和本页草稿再保存。修改已启用的组件可能重载它；停用会取消正在运行的委派。 |
 | 插件页无 Antigravity ACP，或父 Agent 看不到工具 | 核对所装包是否包含组件、组件是否启用、是否设置 `singleUser: true`、父 Agent 是否获准使用该工具。仅使用 OAR 时核对工具行映射。 |
 | 终端找不到 `agy`，或显式路径报错 | 使用上表的安装绝对路径打开 CLI，或将自己安装的原版 CLI 绝对路径填入 `executable`。首次下载失败时检查 Google 发布服务可达性及目录写权限。 |
 | ACP 提示需要登录 | 以运行 DSH 的同一系统用户在终端打开 `agy` 并完成登录，再发起新的任务。无需在 DSH 中配置 Antigravity 凭据。 |

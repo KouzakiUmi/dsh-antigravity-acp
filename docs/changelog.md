@@ -5,6 +5,11 @@
 记录源码与发布内容，不将本地构建、npm 发布和本机升级混为同一状态。日期采用 Asia/Hong_Kong。更早历史见 [Git 提交记录](https://github.com/KouzakiUmi/dsh-google-one/commits/main/)。
 
 
+## 0.3.0 · 2026-12-05
+
+- 正式版包含下列两次预览中验证的 Colab 运行时与文件管理、AI Studio 凭据体验、Vertex AI 鉴权选择，以及基于官方 CLI 的 ACP 子代理。
+- Google One 设置页加入 **Antigravity ACP** 页签，可直接管理组件启停、单用户声明、独立委派工具和 CLI 路径。打开页签只读取本机组件配置，登录仍在 Google 官方 CLI 完成。[使用步骤](antigravity.md#首次使用)
+
 ## 0.3.0-preview.2 · 2026-12-05 · Desktop 修正
 
 - 修复真实 DSH NEXT 中 AI Studio 页反复提示凭据设置已变更、输入框持续锁定的问题。宿主配置了已有 key 时，凭据状态与目录读取使用同一份生效引用。

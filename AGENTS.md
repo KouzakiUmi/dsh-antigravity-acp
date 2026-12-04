@@ -4,9 +4,10 @@
 
 ## 当前项目与 Antigravity 委派
 
-本地预览 `0.3.0-preview.2` 的设置页标题是 **Google One**。AI Studio 手动 key 直接写宿主凭据库，引用名和模型配置分别随设置草稿保存。Vertex AI 通过 `vertexAuthMode` 选择来源，客户端与 Host 保持相同的旧配置推断。只读来源状态与显式令牌检查共享 `agyVertex.authStatus`，输出限于来源、项目、区域、状态和脱敏提示。目录读取、路由注册和推理权限各自验证。
+`0.3.0` 的设置页标题是 **Google One**。AI Studio 手动 key 直接写宿主凭据库，引用名和模型配置分别随设置草稿保存。Vertex AI 通过 `vertexAuthMode` 选择来源，客户端与 Host 保持相同的旧配置推断。只读来源状态与显式令牌检查共享 `agyVertex.authStatus`，输出限于来源、项目、区域、状态和脱敏提示。目录读取、路由注册和推理权限各自验证。
 
 - `aistudio` 和 `vertex-ai` 是 DSH 模型 provider。Colab 与 Antigravity 子代理各自独立启停，默认关闭。模型参数、模型目录与设置总线仍限各自的 Gemini API 路由。
+- 「设置 → Google One → Antigravity ACP」管理 `google-one-antigravity` 组件本身的配置。ACP 草稿和保存与 Gemini API 分开。查看设置只需 Host 提供的组件配置，CLI 的安装、委派、额度读取仍由相应的工具调用触发。
 - `google-one-antigravity` 向 DSH 子代理服务注册。每次委派在工作区中创建一个原版 `agy acp` 会话，只传入独立任务的文本。官方 Agent 推理并选择工具，DSH 转交它发出的单次操作权限请求，并将终态和结果投递给父 Agent。[子代理接入与配置](docs/antigravity.md)
 - 只在单人独占、子进程服务位于本机的环境启用该组件。首次需要 CLI 时，插件可安装经 Google 发布清单校验的 CLI。登录始终由用户使用同一系统账号在终端运行 `agy` 完成，缺少认证时组件给出指引。订阅凭据与后端访问完全由官方 CLI 管理。手动刷新额度经本次批准后执行 `agy usage --json`（1.5.22+）。[官方 ACP 文档](https://antigravity.google/docs/cli/acp) · [Google 补充条款 §6](https://antigravity.google/terms)
 - 变更受影响的 Host、打包和委派协议时，使用模拟 ACP 进程验证批准、拒绝、失败和取消；真实账号与 DSH GUI 的结果单独记录。[开发与验证](docs/development.md)

@@ -18,10 +18,10 @@
 
 ## 快速开始
 
-本页介绍本地预览版 `0.3.0-preview.2`。2026-12-05 核对 npm 时，`latest` 仍是旧版 `0.2.0`。从含本版改动的源码执行 `npm ci --ignore-scripts`、`npm run check`、`npm pack`，或直接安装本次提供的预览 tarball。[构建与安装](docs/reference.md#本地产物)
+使用目标 DSH Profile 的插件管理器安装 `dsh-google-one@0.3.0`。在公共 CLI 中可运行下面的命令。[安装与更新](docs/reference.md#安装与更新)
 
 ```console
-dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.2.tgz
+dsh plugin --profile web add dsh-google-one@0.3.0
 ```
 
 `web` 是公共 CLI 的示例 Profile。DSH NEXT Desktop 请用目标桌面壳提供的 Desktop CLI 或其插件管理页，重载后在设置中打开 **Google One**。[安装与更新说明](docs/reference.md#安装与更新)
@@ -31,9 +31,9 @@ dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.2.tgz
 
 ### 首次委派给 Antigravity
 
-从预览包安装后，在 DSH 插件页查找 **Antigravity ACP**（`google-one-antigravity`）。委派工具由这个组件独立提供。[本地产物安装](docs/reference.md#本地产物)
+打开 **设置 → Google One → Antigravity ACP**。如果 DSH、操作系统用户和 CLI 账号都由你一人独占，在页内确认单用户使用，启用子代理并保存。默认提供独立委派工具，CLI 路径留空即可按需发现或安装原版程序。已有 OAR 映射的部署也可以关闭独立工具。[设置字段与 OAR 接入](docs/antigravity.md#首次使用)
 
-在你一人独占的本机 DSH 中，前往「插件 → Antigravity ACP」，启用组件并设 `singleUser: true`。随后可以在父对话中说“把这个测试失败的原因交给 Antigravity 调查”。首次缺少程序会自动下载安装原版 CLI。若收到未认证提示，用运行 DSH 的同一系统用户在终端打开 `agy` 登录，然后重新委派。已有官方 OAR 的部署可将工具别名映射到同一提供方。[首次使用](docs/antigravity.md#首次使用) · [OAR 接入](docs/antigravity.md#通过官方-oar-工具委派) · [合规依据与旧版差异](docs/antigravity.md#合规依据与旧版差异)
+在父对话中说“把这个测试失败的原因交给 Antigravity 调查”。如果收到未认证提示，用运行 DSH 的同一系统用户在终端打开 `agy` 登录，再重新委派。[CLI 安装位置](docs/antigravity.md#cli-如何发现与安装) · [合规依据与旧版差异](docs/antigravity.md#合规依据与旧版差异)
 
 ## 选择接入方式
 
@@ -42,9 +42,9 @@ dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.2.tgz
 | **Google AI Studio** | 设置 → AI Studio | Gemini API key；此 Host 的用量和限流单独显示，项目总量见 AI Studio 看板 |
 | **Vertex AI** | Google One 设置 → Vertex AI | 保存项目、区域和凭据来源，通过所选身份访问发布商模型 |
 | **Google Colab** | 插件 → Google Colab | 预先配置 ADC 的官方 CLI 可列出会话和 Compute Units。选定命名运行时后，可以执行 Python、脚本或 Notebook，传输文件，创建、重启及停止运行时。[Colab 指南](docs/colab.md) |
-| **Antigravity 子代理** | 插件 → Antigravity ACP | 独占用户的官方 CLI 登录；父对话可委派任务或请求刷新订阅额度。支持独立工具与 OAR 委派。 |
+| **Antigravity 子代理** | 设置 → Google One → Antigravity ACP | 使用独占用户的官方 CLI 登录。父对话可委派任务或请求刷新订阅额度。支持独立工具与 OAR 委派。 |
 
-AI Studio 与 Vertex AI 可以同时开启。Antigravity 和 Colab 在插件页独立启停，默认均关闭。
+AI Studio 与 Vertex AI 可以同时开启。Antigravity 和 Colab 各有独立的组件开关，默认均关闭。
 
 ## 它如何工作
 

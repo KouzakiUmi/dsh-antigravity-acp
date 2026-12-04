@@ -10,16 +10,16 @@
 
 ### npm 包
 
-2026-12-05 核对 npm 官方注册表时，`dsh-google-one` 的 `latest` 是 `0.2.0`，对应提交 `317edac`。按包名安装会使用该标签。本地预览版 `0.3.0-preview.2` 单独打包用于验收，本页的双路由设置、Colab 扩展和 Antigravity 委派步骤针对该预览包。[npm 版本记录](https://www.npmjs.com/package/dsh-google-one?activeTab=versions)
+0.3.0 包含 Google One 设置页里的三个页签、Colab 工具和 Antigravity 子代理。公共 CLI 可使用 `dsh plugin --profile web add dsh-google-one@0.3.0` 安装此版本。[npm 版本记录](https://www.npmjs.com/package/dsh-google-one/v/0.3.0)
 
 更新时请通过目标插件管理器或目标 CLI 只更新本包，可用 `plugin --help` 查看对应入口。
 
 ### 本地产物
 
-从含预览版改动的源码执行 `npm ci --ignore-scripts`、`npm run check` 和 `npm pack`。安装刚生成的 tarball，或在插件管理器中选择已取得的同版文件。[构建与清单验证](development.md#构建与本地打包)
+从本版源码执行 `npm ci --ignore-scripts`、`npm run check` 和 `npm pack`。安装刚生成的 tarball，或在插件管理器中选择已取得的同版文件。[构建与清单验证](development.md#构建与本地打包)
 
 ```console
-dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.2.tgz
+dsh plugin --profile web add ./dsh-google-one-0.3.0.tgz
 ```
 
 示例使用公共 CLI 的 `web` Profile，文件名以实际打包结果为准。仓库的发布工作流将发布包上传到 npm。
@@ -44,7 +44,7 @@ dsh plugin --profile web add ./dsh-google-one-0.3.0-preview.2.tgz
 - **AI Studio** 使用宿主凭据库中的 Gemini API key。已有凭据会显示配置状态及宿主提供的掩码，新 key 通过「保存 key」立即写入。目录成功读取后，勾选模型并保存更改即可在启用的路由中选用。该页展开后显示本 Host 的本地用量和限流。[AI Studio 项目级限制](https://aistudio.google.com/rate-limit)
 - **Vertex AI** 使用所选 Google Cloud 身份、项目和区域。保存配置后，可检查凭据并从 Model Garden 拉取发布商模型。新发现的候选会与已有模型合并到草稿，勾选并保存后可在 `vertex-ai` 路由选用。目录按位置过滤，生成还需项目已启用服务、有相应 IAM 权限并满足该模型的计费条件。[Vertex AI 鉴权](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth) · [Model Garden 发布商目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list) · [生成位置](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)
 - **Colab** 在插件页独立启用。先列出命名会话并查询余额，再把会话名填入组件配置。代码、Notebook、文件传输与运行时管理都使用该名称，对应的操作各自请求批准。[Colab 工具与示例](colab.md)
-- **Antigravity** 由用户在独占的本地 DSH 环境启用。使用与 DSH 相同的系统用户在终端打开官方 `agy` 自行登录，再由父 Agent 用 `subagent_antigravity` 委派工作。已有 OAR 的部署可配置 `antigravity` 别名，指向同一子代理提供方。[启用、登录与 OAR 配置](antigravity.md)
+- **Antigravity** 在「设置 → Google One → Antigravity ACP」中配置。独占本地 DSH 环境的用户可确认单用户使用、启用组件并保存。使用与 DSH 相同的系统用户在终端打开官方 `agy` 自行登录，再由父 Agent 用 `subagent_antigravity` 委派工作。已有 OAR 的部署可配置 `antigravity` 别名，指向同一子代理提供方。[启用、登录与 OAR 配置](antigravity.md)
 
 ### 凭据与连接状态
 

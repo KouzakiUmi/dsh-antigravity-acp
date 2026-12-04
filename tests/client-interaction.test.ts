@@ -781,6 +781,85 @@ it('supports keyboard navigation and limits the Vertex credential report to its 
   expect(renderedText(renderer)).toContain('无法读取 Vertex AI 凭据状态')
 })
 
+it('keeps API and ACP drafts separate, gates enablement on consent, and reconciles external component changes', async () => {
+  const host = transport(document())
+  const before = { state: 'available', writable: true, revision: '1', enabled: false, singleUser: false, standaloneTool: true, executable: '' }
+  const manager = { read: vi.fn().mockResolvedValue(before), save: vi.fn() }
+  const { Card } = loadCard()
+  let renderer!: ReactTestRenderer
+  await act(async () => { renderer = create(React.createElement(Card, { remote: host.remote, acpSettings: manager })) })
+  renderers.push(renderer)
+  const toggle = async (key: string, checked: boolean) => {
+    await act(async () => { fieldInput(renderer, key).props.onChange({ target: { checked } }) })
+  }
+  const text = async (key: string, value: string) => {
+    await act(async () => { fieldInput(renderer, key).props.onChange({ target: { value } }) })
+  }
+  const click = async (name: string) => { await act(async () => { await button(renderer, name).props.onClick() }) }
+  expect(manager.read).not.toHaveBeenCalled()
+  await text('proxyUrl', 'http://localhost:8080')
+  const focus = vi.fn()
+  const event = { key: 'End', preventDefault: vi.fn(), currentTarget: { parentElement: { querySelectorAll: () => [{}, {}, { focus }] } } }
+  await act(async () => { button(renderer, 'AI Studio').props.onKeyDown(event) })
+  expect(focus).toHaveBeenCalledOnce()
+  expect(button(renderer, 'Antigravity ACP').props['aria-selected']).toBe(true)
+  expect(manager.read).toHaveBeenCalledTimes(1)
+  expect(manager.save).not.toHaveBeenCalled()
+  expect(renderedText(renderer)).toContain('组件已关闭')
+  await toggle('enabled', true)
+  expect(button(renderer, '保存 ACP 设置').props.disabled).toBe(true)
+  await toggle('singleUser', true)
+  await toggle('standaloneTool', false)
+  await text('executable', 'relative/path')
+  expect(button(renderer, '保存 ACP 设置').props.disabled).toBe(true)
+  await text('executable', '/local/agy')
+  expect(button(renderer, '保存 ACP 设置').props.disabled).toBe(false)
+  manager.read.mockResolvedValueOnce({ state: 'unavailable' })
+  await click('刷新组件状态')
+  expect(fieldInput(renderer, 'executable').props.value).toBe('/local/agy')
+  expect(button(renderer, '保存 ACP 设置').props.disabled).toBe(true)
+  await click('AI Studio')
+  expect(fieldInput(renderer, 'proxyUrl').props.value).toBe('http://localhost:8080')
+  const changed = { ...before, revision: '2', executable: '/external/agy' }
+  manager.read.mockResolvedValueOnce(changed)
+  await click('Antigravity ACP')
+  expect(renderedText(renderer)).toContain('组件配置已在其他位置更改')
+  expect(button(renderer, '保存 ACP 设置').props.disabled).toBe(true)
+  await click('保留 ACP 草稿')
+  const wanted = { enabled: true, singleUser: true, standaloneTool: false, executable: '/local/agy' }
+  manager.save.mockResolvedValueOnce({ ...changed, ...wanted, revision: '3' })
+  await click('保存 ACP 设置')
+  expect(manager.save).toHaveBeenCalledWith(changed, wanted, expect.any(Function))
+  expect(renderedText(renderer)).toContain('已确认个人独占')
+  expect(renderedText(renderer)).toContain('ACP 组件设置已保存')
+  expect(host.mutate).not.toHaveBeenCalled()
+  await toggle('enabled', false)
+  expect(renderedText(renderer)).toContain('会中断正在执行的 Antigravity 子任务')
+})
+
+it('renders missing, read-only and guest ACP states and permits disabling a component with a legacy CLI path', async () => {
+  const host = transport(document())
+  const legacy = { state: 'available', revision: '1', writable: false, executable: 'legacy', singleUser: false, standaloneTool: true, enabled: true }
+  const manager = { read: vi.fn().mockResolvedValueOnce({ state: 'missing' }).mockResolvedValueOnce({ ...legacy, outcome: 'readonly' })
+    .mockResolvedValueOnce({ state: 'readonly' }).mockResolvedValueOnce({ ...legacy, writable: true }), save: vi.fn() }
+  const { Card } = loadCard()
+  let renderer!: ReactTestRenderer
+  await act(async () => { renderer = create(React.createElement(Card, { remote: host.remote, acpSettings: manager })) })
+  renderers.push(renderer)
+  const click = async (name: string) => { await act(async () => { await button(renderer, name).props.onClick() }) }
+  await click('Antigravity ACP')
+  expect(renderedText(renderer)).toContain('没有 Antigravity ACP 组件')
+  await click('刷新组件状态')
+  expect(fieldInput(renderer, 'executable').props.disabled).toBe(true)
+  expect(renderedText(renderer).match(/此 Profile 的组件配置为只读/g)).toHaveLength(1)
+  await click('刷新组件状态')
+  expect(renderer.root.findAllByProps({ name: 'executable' })).toHaveLength(0)
+  await click('刷新组件状态')
+  await act(async () => { fieldInput(renderer, 'enabled').props.onChange({ target: { checked: false } }) })
+  expect(button(renderer, '保存 ACP 设置').props.disabled).toBe(false)
+  expect(manager.save).not.toHaveBeenCalled()
+})
+
 
 
 it('keeps the last Vertex quota after a failed refresh and labels sample region and time', async () => {

@@ -13,6 +13,13 @@ for (const [name, scenario, tab, theme] of [
   ['settings-vertex-light', 'ready', 'vertex', 'light'],
   ['settings-first-run', 'fresh', 'aistudio', 'light'],
   ['settings-error', 'failure', 'aistudio', 'dark'],
+  ['settings-antigravity', 'ready', 'antigravity', 'dark'],
+  ['settings-antigravity-first-run', 'fresh', 'antigravity', 'light'],
+  ['settings-antigravity-oar', 'oar', 'antigravity', 'dark'],
+  ['settings-antigravity-readonly', 'readonly', 'antigravity', 'light'],
+  ['settings-antigravity-guest', 'guest', 'antigravity', 'light'],
+  ['settings-antigravity-missing', 'missing', 'antigravity', 'light'],
+  ['settings-antigravity-unavailable', 'unavailable', 'antigravity', 'dark'],
 ]) {
   writeFileSync(join(out, name + '.html'), previewPage({ theme, cards: [{ scenario, tab }] }))
 }

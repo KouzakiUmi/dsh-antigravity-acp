@@ -61,7 +61,7 @@ node <目标Profile>/node_modules/dsh-google-one/scripts/migrate-profile.mjs "<�
 
 ### Antigravity 子代理
 
-在 DSH「插件」页启用 Antigravity 子代理。任务从父 Agent 的工具入口发起；`aistudioEnabled`、`vertexEnabled` 和旧版 `acpEnabled` 均不控制这个组件。组件注册后，`antigravity_usage` 可通过用户逐次批准的 `agy usage --json` 查询当前订阅额度。
+打开 **设置 → Google One → Antigravity ACP**，查看当前组件状态、确认独占使用、选择委派工具及官方 CLI 路径，然后保存 ACP 设置。这些值对应插件页的 `google-one-antigravity` 组件。AI Studio 和 Vertex AI 的设置可各自继续编辑。组件注册后，父 Agent 可调用 `antigravity_usage`，由用户逐次批准官方 `agy usage --json` 查询当前订阅额度。
 
 | 组件字段 | 默认值 | 用途 |
 |---|---|---|

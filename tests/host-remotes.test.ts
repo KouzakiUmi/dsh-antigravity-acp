@@ -3,7 +3,7 @@ import { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { expect, it, vi } from 'vitest'
 import * as main from '../src/index.js'
 
-it('registers AI Studio and Vertex settings descriptors together on the production host entry', async () => {
+it('registers all settings descriptors together on the production host entry', async () => {
   const ctx = new Context()
   const unregister = vi.fn(async () => {})
   const register = vi.fn((_contribution: { package: string; face: string; invocations: readonly { namespace: string; method: string }[] }) => unregister)
@@ -17,6 +17,7 @@ it('registers AI Studio and Vertex settings descriptors together on the producti
     expect(contribution.face).toBe('host')
     expect(contribution.invocations.map(x => `${x.namespace}/${x.method}`).sort()).toEqual([
       'agyAistudio/keyStatus', 'agyAistudio/models', 'agyAistudio/setKey', 'agyAistudio/usage',
+      'agyAntigravity/read', 'agyAntigravity/save', 'agyAntigravity/setEnabled',
       'agyVertex/authStatus', 'agyVertex/models', 'agyVertex/pricing', 'agyVertex/quotas', 'agyVertex/usage',
     ])
     await host.dispose()

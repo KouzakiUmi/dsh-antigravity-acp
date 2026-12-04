@@ -72,12 +72,38 @@ function installPreviewHost() {
         : { status: 'ok', fetchedAt: '2026-12-05T00:00:00Z', metrics: [], usage: [] },
       pricing: async () => ({ status: 'ok', fetchedAt: '2026-12-05T00:00:00Z', models: {} }),
     }
+    const acpWritable = !['readonly', 'guest', 'missing'].includes(scenario)
+    let acpEnabled = configured
+    let acpConfig = { singleUser: configured, standaloneTool: scenario !== 'oar',
+      executable: configured ? '/opt/antigravity/agy' : '' }
+    let acpRevision = 1
+    const revisionTag = () => acpRevision.toString(16).padStart(64, '0')
+    function acpSnapshot(status = acpWritable ? 'ok' : 'readonly') {
+      if (scenario === 'missing') return { status: 'missing', writable: false }
+      if (scenario === 'guest') return { status: 'readonly', writable: false }
+      return { status, writable: acpWritable, enabled: acpEnabled, revision: revisionTag(), config: { ...acpConfig } }
+    }
+    function editAcp(revision, apply) {
+      if (!acpWritable) return acpSnapshot('readonly')
+      if (revision !== revisionTag()) return acpSnapshot('conflict')
+      apply()
+      acpRevision++
+      return acpSnapshot()
+    }
+    const acp = {
+      read: async () => acpSnapshot(),
+      save: async ({ revision, config }) => editAcp(revision, () => { acpConfig = { ...config } }),
+      setEnabled: async ({ revision, enabled }) => enabled && !acpConfig.singleUser ? acpSnapshot('invalid')
+        : editAcp(revision, () => { acpEnabled = enabled }),
+    }
     const locale = { getSnapshot: () => ({ active: language }), subscribe: () => noop }
-    const ctx = { locale, remote, effect: fn => fn(), get: name => ({ 'remote.agyAistudio': ai, 'remote.agyVertex': vertex })[name],
+    const ctx = { locale, remote, effect: fn => fn(), get: name => ({ 'remote.agyAistudio': ai, 'remote.agyVertex': vertex,
+      'remote.agyAntigravity': scenario === 'unavailable' ? undefined : acp })[name],
       slots: { inject: (_name, mount) => mount(), register: (slot, Card) => {
-        const tab = query.get('tab') || container.dataset.tab
+        const requestedTab = query.get('tab') || container.dataset.tab
+        const tab = ['aistudio', 'vertex', 'antigravity'].includes(requestedTab) ? requestedTab : 'aistudio'
         const observer = new MutationObserver(() => {
-          const button = container.querySelector('[role="tab"][id$="-' + (tab === 'vertex' ? 'vertex' : 'aistudio') + '"]')
+          const button = container.querySelector('[role="tab"][id$="-' + tab + '"]')
           if (button) {
             observer.disconnect()
             button.click()

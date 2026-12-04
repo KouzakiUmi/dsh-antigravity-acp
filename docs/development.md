@@ -79,14 +79,15 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 | 场景 | 核对方法 |
 |---|---|
 | 关闭、新装及旧配置 | 载入 bundle 并关闭子代理；此时不应下载、启动 CLI 或触发登录。旧 `acpEnabled`、`proxyMode` 和模型目录不能隐式启用委派。 |
+| 设置页 | 用关闭的组件打开「Google One → Antigravity ACP」，核对启停、独占声明、独立工具和 CLI 路径。使用隔离配置测试保存、重新读取、权限不足和并发更改。实际用户环境可编辑再撤销草稿，保留其原有独占声明和组件状态。 |
 | 安装和身份 | 在临时用户环境验证已安装复用、缺程序时自动安装及安装失败。确认官方 CLI 负责登录，组件没有订阅凭据读取和私有额度 HTTP 调用。 |
 | 模拟 ACP | 每个任务使用真实插件身份和新会话，查看收到的任务、官方权限选项、一次性批准、拒绝和取消；断开或限流后检查是否重复派发。 |
 | 订阅额度 | 逐次确认人工批准后通过 CLI 1.5.22+ 的 `usage --json` 取数。模拟旧版本、缺少额度、意外输出和包含用户标识的 JSON，检查不会执行 prompt、透传自由文本或泄露账号。 |
 | 真实账号与桌面 | 在独占测试账号和临时工作区，分别批准及拒绝一个需请求权限的文件改动，对照实际差异；取消进行中的任务，验证父 Agent 收到的终态。确认独立工具与 OAR 都将结果交回发起它的父 Agent。该项待实机验收。 |
 
-## 0.3.0-preview.2 本地验证
+## 0.3.0 本地验证
 
-本地预览包的验收分以下几层。使用隔离宿主或模拟响应的步骤不会消耗个人账号权益。
+本版覆盖以下验收场景。使用隔离宿主或模拟响应的步骤不会消耗个人账号权益。
 
 | 检查 | 已覆盖与仍需实测的范围 |
 |---|---|
@@ -94,7 +95,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-desktop-compat.cjs
 | Vertex 凭据边界 | `tests/vertex-adc.test.ts`、`tests/vertex-remote.test.ts` 使用隔离文件与模拟 HTTP/子进程，核对显式来源、获取令牌的行为和状态投影。真实 Google 项目逐一验证四种方式、IAM 与计费权限仍需单独执行。 |
 | Colab 工具 | `tests/colab.test.ts`、`tests/colab-sessions.test.ts` 和 `tests/colab-files.test.ts` 使用模拟运行时验证审批、命名目标、创建与回收、代码执行、文件范围、附件与传输完整性。CLI 命令依据 0.8.0，上游支持 Linux/macOS。真实 Colab 配额、VM 分配、Notebook 输出、文件传输和停止后的资源释放仍需授权账号验收。[Colab 验证范围](colab.md#验证范围) |
 | 本机 Desktop | 在 DSH NEXT 2.0.25-next / Core 0.2.3-alpha.3 的真实设置窗口核对侧栏和页内标题均为 Google One。Vertex 下拉菜单显示四种来源，试选服务账号会显示路径输入、暂停检查未保存的凭据；撤销可恢复原来源。此检查未发起 Google 推理。 |
-| 发行包 | 产物应含五个组件入口、组件元数据与语言文件。用 `npm pack --dry-run --json` 核对文件清单，从实际 tarball 安装到隔离 Profile 才能核实装载。此预览不发布到 npm。 |
+| 发行包 | 产物应含五个组件入口、组件元数据与语言文件。用 `npm pack --dry-run --json` 核对文件清单，从实际 tarball 安装到隔离 Profile 才能核实装载。正式发布由 GitHub Actions 在版本标签上运行测试、检查 npm 包内容并通过 OIDC 发布。 |
 
 ## 0.1.0 历史验证矩阵
 
@@ -129,6 +130,8 @@ node scripts/preview-ui.mjs
 ```
 
 脚本在 `.local-preview/` 生成交互页面。`settings-first-run.html` 使用全新配置，`settings-error.html` 模拟服务失败，`settings-aistudio.html` 和 `settings-vertex.html` 使用已配置的数据，`settings-vertex-light.html` 使用浅色主题。`settings-models.html` 仍可作为 AI Studio 模型页入口。
+
+`settings-antigravity-first-run.html` 显示默认关闭的 ACP 组件。`settings-antigravity.html` 和 `settings-antigravity-oar.html` 分别显示独立工具与仅 OAR 的配置。其余四个 ACP 预览分别覆盖所有者只读、访客、组件缺失和宿主管理服务不可用。访客看不到宿主 CLI 路径。浏览器验证在 360 与 760 像素宽度切换中英文和深浅主题，共检查 56 种组合。
 
 预览加载本地 React 与构建自 `src/client.js` 的真实组件，模拟 DSH 设置、目录与凭据服务。可操作页签、草稿、保存、模型和用量控件；这些操作只改变预览数据。通过浏览器调整宽度与主题，检查长路径、按钮、键盘焦点及状态提示。Desktop 原生设置壳、真实云身份、项目权限与账单需在各自环境中另行验收。
 
